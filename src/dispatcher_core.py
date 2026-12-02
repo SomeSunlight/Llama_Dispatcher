@@ -864,6 +864,7 @@ class LlamaOrchestrator:
             declared_params=declared,
             effective_args=effective_args,
             effective_cli_command=effective_cli,
+            args_source="engine_log" if argv else None,
         )
         state["runtime_by_port"][str(port)] = runtime_id
         state["alias_by_port"][str(port)] = alias
@@ -1075,6 +1076,23 @@ class LlamaOrchestrator:
                     self.db.close_serve_model_instance(runtime_id, status="evicted")
                 continue
 
+    def _backend_event(self, run_id, event_type, **kwargs):
+        # A telemetry write failure must not orphan a successfully spawned
+        # process or prevent the existing stop/cleanup paths.
+        try:
+            self.db.record_backend_event(run_id, event_type, **kwargs)
+        except Exception:
+            print("[DB] Unable to record backend lifecycle event.")
+
+    async def _spawn_backend(self, run_id, *args, **kwargs):
+        try:
+            process = await asyncio.create_subprocess_exec(*args, **kwargs)
+        except OSError:
+            self._backend_event(run_id, "spawn_failed")
+            raise
+        self._backend_event(run_id, "process_spawned", process_id=getattr(process, "pid", None))
+        return process
+
     async def run_profile_server_loop(self, profile_name: str, overrides: dict):
         self.is_running = True
         while self.is_running:
@@ -1113,6 +1131,8 @@ class LlamaOrchestrator:
                     preset_path=None,
                     preset_content=None,
                     preset_sha256=None,
+                    engine_endpoint=(f"http://127.0.0.1:{self._proxy_target_port}"
+                                     if self._proxy_target_port is not None else None),
                 )
                 runtime_id = self.db.insert_serve_model_instance(
                     run_id=run_id,
@@ -1122,6 +1142,7 @@ class LlamaOrchestrator:
                     effective_args=model_params,
                     effective_cli_command=cmd_str,
                     status="loaded",
+                    args_source="generated",
                 )
                 self.db.insert_lifecycle(run_id, profile_name, "load", 0.0, runtime_instance_id=runtime_id)
 
@@ -1129,8 +1150,8 @@ class LlamaOrchestrator:
                 print(f"[ORCHESTRATOR] Command: {cmd_str}")
 
                 start_time = asyncio.get_event_loop().time()
-                self.current_process = await asyncio.create_subprocess_exec(
-                    effective_binary, *cli_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+                self.current_process = await self._spawn_backend(
+                    run_id, effective_binary, *cli_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
                 )
 
                 try:
@@ -1147,6 +1168,8 @@ class LlamaOrchestrator:
                     self._active_run_id = None; self._proxy_target_port = None
                     raise
                 await self.current_process.wait()
+                self._backend_event(run_id, "process_exited",
+                                    exit_code=self.current_process.returncode)
                 self.db.close_serve_model_instance(runtime_id, status="unloaded" if not self.is_running else "crashed")
                 self._active_run_id = None; self._proxy_target_port = None
 
@@ -1217,14 +1240,15 @@ class LlamaOrchestrator:
                     preset_path=compiled_params.get("preset_path"),
                     preset_content=compiled_params.get("preset_content"),
                     preset_sha256=compiled_params.get("preset_sha256"),
+                    engine_endpoint=f"http://127.0.0.1:{self._proxy_target_port}",
                 )
                 print(f"\n[ORCHESTRATOR] Booting Ensemble: {ensemble_name} | Run ID: {run_id}")
                 print(f"[ORCHESTRATOR] Preset: {compiled_params['preset_path']}")
                 print(f"[ORCHESTRATOR] Command: {cmd_str}")
 
                 start_time = asyncio.get_event_loop().time()
-                self.current_process = await asyncio.create_subprocess_exec(
-                    effective_binary, *cli_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+                self.current_process = await self._spawn_backend(
+                    run_id, effective_binary, *cli_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
                 )
 
                 try:
@@ -1235,6 +1259,8 @@ class LlamaOrchestrator:
                     self._proxy_alias_targets = {}
                     raise
                 await self.current_process.wait()
+                self._backend_event(run_id, "process_exited",
+                                    exit_code=self.current_process.returncode)
                 self._active_run_id = None; self._proxy_target_port = None
                 self._proxy_alias_targets = {}
 
@@ -1294,8 +1320,8 @@ class LlamaOrchestrator:
         print(f"\n[ORCHESTRATOR] Starting Benchmark | Profile: {profile_name} | Run ID: {run_id}")
         print(f"[ORCHESTRATOR] Command: {cmd_str}\n")
 
-        self.current_process = await asyncio.create_subprocess_exec(
-            effective_binary, *cli_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+        self.current_process = await self._spawn_backend(
+                    run_id, effective_binary, *cli_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
         )
 
         base_ctx = int(params.get("ctx-size", 0))
@@ -1323,6 +1349,8 @@ class LlamaOrchestrator:
             raise
         finally:
             await self.current_process.wait()
+            self._backend_event(run_id, "process_exited",
+                                exit_code=self.current_process.returncode)
             self.current_process = None
 
     async def run_eval(self, profile_name: str, dataset: str, overrides: dict):
@@ -1342,8 +1370,8 @@ class LlamaOrchestrator:
         print(f"[ORCHESTRATOR] Command: {cmd_str}\n")
 
         start_time = asyncio.get_event_loop().time()
-        self.current_process = await asyncio.create_subprocess_exec(
-            effective_binary, *cli_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+        self.current_process = await self._spawn_backend(
+                    run_id, effective_binary, *cli_args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
         )
 
         final_perplexity, perplexity_error = 0.0, 0.0
@@ -1365,6 +1393,7 @@ class LlamaOrchestrator:
             raise
         finally:
             rc = await self.current_process.wait()
+            self._backend_event(run_id, "process_exited", exit_code=rc)
             self.current_process = None
             if rc == 0 and final_perplexity > 0:
                 self.db.insert_eval(
@@ -1605,6 +1634,12 @@ async def proxy_to_llama(path: str, request: Request):
     backend = getattr(orchestrator, "backend", LEGACY_LLAMA_BACKEND)
     target_url = backend.legacy_endpoint(orchestrator._proxy_target_port).v1_url(path)
     start = time.monotonic()
+    from database_manager import _now_local
+    received_at = _now_local()
+    request_run_id = orchestrator._active_run_id
+    policy_snapshot = _request_params_snapshot(profile_params)
+    upstream_status = None
+    outcome = "interrupted"
 
     stats: dict[str, Any] = {
         "ttft": None, "prompt_tokens": None, "completion_tokens": None,
@@ -1612,6 +1647,7 @@ async def proxy_to_llama(path: str, request: Request):
     }
 
     async def _stream_and_log():
+        nonlocal upstream_status, outcome
         first_chunk = True
         non_stream_buf = bytearray()
         try:
@@ -1621,6 +1657,7 @@ async def proxy_to_llama(path: str, request: Request):
                     content=body_bytes, headers=forward_headers,
                 ) as resp:
                     stats["status_code"] = resp.status_code
+                    upstream_status = resp.status_code
                     async for chunk in resp.aiter_bytes():
                         if first_chunk:
                             stats["ttft"] = time.monotonic() - start
@@ -1639,6 +1676,10 @@ async def proxy_to_llama(path: str, request: Request):
                         else:
                             non_stream_buf.extend(chunk)
                         yield chunk
+                    outcome = "http_error" if resp.status_code >= 400 else "response_complete"
+        except httpx.RequestError:
+            outcome = "transport_error"
+            raise
         finally:
             # Non-streaming: parse complete response
             if non_stream_buf:
@@ -1651,7 +1692,7 @@ async def proxy_to_llama(path: str, request: Request):
             # Always log – even on client disconnect (finally always runs)
             try:
                 orchestrator.db.insert_proxy_request(
-                    run_id=orchestrator._active_run_id,
+                    run_id=request_run_id,
                     endpoint=path,
                     model_requested=target_model,
                     client_model=client_model,
@@ -1678,6 +1719,11 @@ async def proxy_to_llama(path: str, request: Request):
                     injected_params=injected_json,
                     client_id=client_id,
                     policy_mode=policy_mode,
+                    received_at=received_at,
+                    policy_source="compiled_alias_policy",
+                    resolved_policy=policy_snapshot,
+                    upstream_status_code=upstream_status,
+                    outcome=outcome,
                 )
             except Exception as log_err:
                 print(f"[PROXY] Logging error: {log_err}")
@@ -1731,6 +1777,15 @@ async def debug_strata():
     if attached is None:
         return JSONResponse({"error": "No Strata endpoint attached."}, status_code=404)
     observed = await attached.probe()
+    try:
+        attached.register_session(orchestrator.db)
+        orchestrator.db.record_backend_event(
+            attached.session_id,
+            "endpoint_available" if observed["available"] else "endpoint_unavailable",
+            source="http_probe",
+        )
+    except Exception:
+        print("[DB] Unable to record attachment probe.")
     return JSONResponse({"backend": "strata", "ownership": "attached", **observed},
                         status_code=200 if observed["available"] else 503)
 
@@ -1860,6 +1915,9 @@ async def api_stop():
                             status_code=409)
     if orchestrator.current_process and orchestrator.is_running:
         orchestrator.is_running = False
+        active_run = getattr(orchestrator, "_active_run_id", None)
+        if active_run is not None:
+            orchestrator._backend_event(active_run, "stop_requested")
         orchestrator.current_process.terminate()
         await orchestrator.current_process.wait()
         return {"status": "success", "message": "Server stopped, VRAM released."}
@@ -1987,8 +2045,15 @@ def main():
         @asynccontextmanager
         async def attach_lifespan(app: FastAPI):
             install_quiet_health_logging()
-            yield
-            orchestrator.is_running = False  # No external service operation.
+            attached.register_session(orchestrator.db)
+            try:
+                yield
+            finally:
+                orchestrator.is_running = False  # No external service operation.
+                try:
+                    orchestrator.db.record_backend_event(attached.session_id, "attachment_closed")
+                except Exception:
+                    print("[DB] Unable to record attachment closure.")
 
         app.router.lifespan_context = attach_lifespan
         print(f"[ATTACH] Serving {len(attached.aliases)} aliases for externally managed Strata.")
@@ -2024,6 +2089,9 @@ def main():
             # that occurs when the event loop is closed before the transport is released.
             orchestrator.is_running = False
             if orchestrator.current_process:
+                active_run = orchestrator._active_run_id
+                if active_run is not None:
+                    orchestrator._backend_event(active_run, "shutdown_requested")
                 try:
                     orchestrator.current_process.terminate()
                     await asyncio.wait_for(orchestrator.current_process.wait(), timeout=10.0)

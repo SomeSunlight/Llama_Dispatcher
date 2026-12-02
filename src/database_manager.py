@@ -1,6 +1,8 @@
 import datetime
 import json
+import platform
 import sqlite3
+from urllib.parse import urlsplit
 from pathlib import Path
 from contextlib import closing
 
@@ -160,6 +162,64 @@ class MetricsDatabase:
     def _json(data: Any) -> str:
         return json.dumps(data if data is not None else {}, ensure_ascii=False, sort_keys=True)
 
+    @staticmethod
+    def _optional_json(data: Any) -> str | None:
+        return None if data is None else json.dumps(data, ensure_ascii=False, sort_keys=True)
+
+    @staticmethod
+    def _platform() -> str:
+        system = platform.system()
+        if system == "Linux" and "microsoft" in platform.release().lower():
+            return "WSL"
+        return system
+
+    def _insert_session(self, conn, session_id, kind, ownership, endpoint=None,
+                        run_id=None, version=None, artifact_hash=None, artifact_source=None):
+        # The session ID is stable for repeated writes from this Dispatcher
+        # session. Do not deduplicate physical runs by endpoint or model name.
+        if endpoint is not None:
+            url = urlsplit(endpoint)
+            if (url.scheme not in ("http", "https") or not url.hostname
+                    or url.username is not None or url.password is not None
+                    or url.query or url.fragment or url.path not in ("", "/")):
+                raise ValueError("Invalid provenance endpoint")
+        cur = conn.execute(
+            """INSERT INTO backend_sessions (
+                session_id, machine_id, backend_kind, ownership, dispatcher_platform,
+                recorded_at, endpoint, legacy_run_id, engine_version,
+                config_artifact_sha256, config_artifact_source
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(session_id) DO NOTHING""",
+            (session_id, self.machine_id, kind, ownership, self._platform(),
+             _now_local(), endpoint, run_id, version, artifact_hash, artifact_source),
+        )
+        return cur.rowcount == 1
+
+    @staticmethod
+    def _insert_backend_event(conn, session_id, event_type, source,
+                              process_id=None, exit_code=None):
+        conn.execute(
+            """INSERT INTO backend_lifecycle_events
+               (session_id, collected_at, source, event_type, process_id, exit_code)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (session_id, _now_local(), source, event_type, process_id, exit_code),
+        )
+
+    def register_attachment(self, session_id, backend_kind, endpoint,
+                            artifact_hash=None, artifact_source=None):
+        """Record the observation session, never an external process start."""
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            if self._insert_session(conn, session_id, backend_kind, "attached", endpoint,
+                                    artifact_hash=artifact_hash, artifact_source=artifact_source):
+                self._insert_backend_event(conn, session_id, "attachment_opened", "dispatcher")
+
+    def record_backend_event(self, session_id, event_type, *, source="dispatcher",
+                             process_id=None, exit_code=None):
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            self._insert_backend_event(conn, session_id, event_type, source, process_id, exit_code)
+
     def insert_run(
         self,
         run_id: str,
@@ -172,8 +232,9 @@ class MetricsDatabase:
         preset_path: str | None = None,
         preset_content: str | None = None,
         preset_sha256: str | None = None,
+        engine_endpoint: str | None = None,
     ):
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute(
                 """
@@ -198,6 +259,14 @@ class MetricsDatabase:
                     preset_sha256,
                 ),
             )
+            # The immutable legacy header is generated launch intent, not proof
+            # of a successful launch. The spawn event is written separately.
+            self._insert_session(conn, run_id, "llama.cpp", "legacy_managed",
+                                 endpoint=engine_endpoint, run_id=run_id,
+                                 version=version if version != "unknown" else None,
+                                 artifact_hash=preset_sha256,
+                                 artifact_source="generated_router_preset" if preset_sha256 else None)
+            self._insert_backend_event(conn, run_id, "launch_requested", "dispatcher")
 
     def insert_serve_model_instance(
         self,
@@ -208,8 +277,9 @@ class MetricsDatabase:
         effective_args: dict | None,
         effective_cli_command: str | None = None,
         status: str = "loaded",
+        args_source: str | None = None,
     ) -> int:
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
             cur = conn.execute(
                 """
@@ -230,10 +300,16 @@ class MetricsDatabase:
                     status,
                 ),
             )
-            return int(cur.lastrowid)
+            instance_id = int(cur.lastrowid)
+            if args_source is not None:
+                conn.execute(
+                    "INSERT INTO backend_model_provenance VALUES (?, ?)",
+                    (instance_id, args_source),
+                )
+            return instance_id
 
     def update_serve_model_instance_meta(self, instance_id: int, meta: dict):
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute(
                 """
                 UPDATE serve_model_instances
@@ -244,7 +320,7 @@ class MetricsDatabase:
             )
 
     def close_serve_model_instance(self, instance_id: int, status: str = "unloaded"):
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute(
                 """
                 UPDATE serve_model_instances
@@ -255,7 +331,7 @@ class MetricsDatabase:
             )
 
     def insert_bench(self, run_id: str, test_type: str, ctx: int, speed: float, speed_error: float):
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute(
                 """
@@ -266,7 +342,7 @@ class MetricsDatabase:
             )
 
     def insert_eval(self, run_id: str, dataset: str, perplexity: float, perplexity_error: float, duration: float):
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute(
                 """
@@ -290,7 +366,7 @@ class MetricsDatabase:
         g_speed: float,
         duration: float,
     ):
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute(
                 """
@@ -324,7 +400,7 @@ class MetricsDatabase:
         duration_ms: float,
         runtime_instance_id: int | None = None,
     ):
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute(
                 """
@@ -363,11 +439,17 @@ class MetricsDatabase:
         injected_params: str | None = None,
         client_id: str | None = None,
         policy_mode: str | None = None,
+        session_id: str | None = None,
+        received_at: str | None = None,
+        policy_source: str | None = None,
+        resolved_policy: dict | None = None,
+        upstream_status_code: int | None = None,
+        outcome: str | None = None,
     ):
         """Log client intent, Dispatcher resolution, effective request, and response metrics."""
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
-            conn.execute(
+            cur = conn.execute(
                 """
                 INSERT INTO metrics_proxy_requests (
                     machine_id, run_id, timestamp, endpoint, model_requested,
@@ -395,4 +477,19 @@ class MetricsDatabase:
                     status_code, injected_params, client_id, policy_mode,
                 ),
             )
-
+            # A historical execution_run may have no S04 session. Do not infer
+            # one from a name, endpoint, or the current machine configuration.
+            sid = session_id or run_id
+            if sid is not None and conn.execute(
+                "SELECT 1 FROM backend_sessions WHERE session_id = ?", (sid,)
+            ).fetchone():
+                conn.execute(
+                    """INSERT INTO backend_request_provenance (
+                        request_id, session_id, received_at, policy_source,
+                        resolved_policy_json, upstream_status_code, outcome,
+                        forwarded_params_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (cur.lastrowid, sid, received_at or _now_local(), policy_source,
+                     self._optional_json(resolved_policy), upstream_status_code, outcome,
+                     self._optional_json(effective_params) if upstream_status_code is not None else None),
+                )

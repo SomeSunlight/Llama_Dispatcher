@@ -37,7 +37,7 @@ Purpose: add engine-neutral, explicitly sourced provenance to SQLite without cha
 
 - [x] Read accepted baseline, #12, workflow and runtime ownership contract; identify v9 schema and existing v8 migration path.
 - [ ] Implement atomic additive schema migration, future-version guard, no mutation of existing v8/v9 rows, and unified views. Initial v10 schema and migration committed; focused verification pending.
-- [ ] Connect managed and attached request/lifecycle evidence to the new schema without inventing runs or observed parameters.
+- [ ] Connect managed and attached request/lifecycle evidence to the new schema without inventing runs or observed parameters. Initial managed and attached write paths committed; regression verification pending.
 - [ ] Verify synthetic fresh/v8/v9 databases, idempotence, rollback, request privacy and lifecycle behavior.
 - [ ] Prepare offline copy-only owner review and record exact-head Windows/Ubuntu CI.
 - [ ] Owner practical acceptance and explicit approval; only then consider merge and accepted-baseline closure.

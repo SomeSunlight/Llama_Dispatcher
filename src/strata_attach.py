@@ -6,6 +6,8 @@ This module has no subprocess, OS process discovery or lifecycle control.
 from __future__ import annotations
 
 import json
+import hashlib
+import uuid
 import os
 import re
 from pathlib import Path
@@ -57,6 +59,13 @@ class StrataBackend:
         self.targets = {k: v["model"] for k, v in self.aliases.items()}
         self._credential = credential
         self.transport = transport
+        self.session_id = str(uuid.uuid4())
+        self.config_artifact_sha256 = None
+        self.config_artifact_source = None
+
+    def register_session(self, db):
+        db.register_attachment(self.session_id, self.name, self.endpoint.base_url,
+                               self.config_artifact_sha256, self.config_artifact_source)
 
     def __repr__(self) -> str:
         return f"StrataBackend(endpoint={self.endpoint!r}, aliases={list(self.aliases)!r}, credential=<redacted>)"
@@ -68,10 +77,14 @@ class StrataBackend:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> "StrataBackend":
         try:
-            data = json.loads(Path(filename).read_text(encoding="utf-8"))
+            raw = Path(filename).read_bytes()
+            data = json.loads(raw.decode("utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise StrataConfigurationError("Unable to read valid private Strata attach JSON.") from None
-        return cls.from_mapping(data, environ=environ, transport=transport)
+        backend = cls.from_mapping(data, environ=environ, transport=transport)
+        backend.config_artifact_sha256 = hashlib.sha256(raw).hexdigest()
+        backend.config_artifact_source = "loaded_attach_file"
+        return backend
 
     @classmethod
     def from_mapping(
@@ -222,6 +235,10 @@ class StrataBackend:
         client_model = body.get("model")
         client_id = getattr(request.state, "client_id", None)
         start = time.monotonic()
+        from database_manager import _now_local
+        received_at = _now_local()
+        upstream_status = None
+        outcome = "interrupted"
         stats: dict[str, Any] = {
             "prompt_tokens": None, "completion_tokens": None, "finish_reason": None,
             "ttft": None, "status_code": 503,
@@ -229,8 +246,8 @@ class StrataBackend:
 
         def audit() -> None:
             # Attached does not claim a Dispatcher-launched execution_run.
-            # S04 owns subsequent additive engine-neutral schema changes.
             try:
+                self.register_session(db)
                 original = _request_params_snapshot(body)
                 effective = _request_params_snapshot(forwarded)
                 injected_safe = _request_params_snapshot(injected)
@@ -257,6 +274,11 @@ class StrataBackend:
                     injected_params=json.dumps(injected_safe, sort_keys=True)
                     if injected_safe else None,
                     client_id=client_id, policy_mode=mode,
+                    session_id=self.session_id, received_at=received_at,
+                    policy_source="loaded_attach_policy",
+                    resolved_policy=_request_params_snapshot(self.sampling[client_model]),
+                    upstream_status_code=upstream_status,
+                    outcome=outcome,
                 )
             except Exception:
                 # Do not echo exceptions potentially containing private response data.
@@ -270,7 +292,9 @@ class StrataBackend:
             )
             upstream = await client.send(outgoing, stream=True)
             stats["status_code"] = upstream.status_code
+            upstream_status = upstream.status_code
         except httpx.RequestError:
+            outcome = "transport_error"
             await client.aclose()
             audit()
             return JSONResponse(
@@ -299,9 +323,11 @@ class StrataBackend:
                         _extract_response_stats(json.loads(raw), stats)
                     except (ValueError, TypeError):
                         pass
+                outcome = "http_error" if upstream.status_code >= 400 else "response_complete"
                 return Response(raw, status_code=upstream.status_code,
                                 headers=response_headers)
             except httpx.RequestError:
+                outcome = "transport_error"
                 stats["status_code"] = 503
                 return JSONResponse(
                     {"error": {"message": "Attached Strata backend unavailable.",
@@ -313,6 +339,7 @@ class StrataBackend:
                 audit()
 
         async def stream_bytes():
+            nonlocal outcome
             # SSE is passed through byte-for-byte, including tool and reasoning
             # deltas. Only bounded, reassembled lines feed summary-only metrics.
             pending = bytearray()
@@ -332,6 +359,10 @@ class StrataBackend:
                             except (ValueError, TypeError):
                                 pass
                     yield chunk
+                outcome = "response_complete"
+            except httpx.RequestError:
+                outcome = "transport_error"
+                raise
             finally:
                 await upstream.aclose()
                 await client.aclose()
