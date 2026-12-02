@@ -25,4 +25,6 @@
 
 ## S04 review branch — not accepted
 
-The isolated `s04-engine-neutral-provenance` branch implements the initial v10 schema, managed/attached evidence, migration checks and offline copy-only owner procedure in [docs/S04-provenance.md](docs/S04-provenance.md). See active PLAN for verification state. No production database was opened or migrated; the accepted baseline above remains unchanged.
+[PR #38](https://github.com/SomeSunlight/Llama_Dispatcher/pull/38) on the isolated `s04-engine-neutral-provenance` branch implements the v10 schema, managed/attached evidence, migration checks and offline copy-only owner procedure in [docs/S04-provenance.md](docs/S04-provenance.md). See active PLAN for verification state. No production database was opened or migrated; the accepted baseline above remains unchanged.
+
+Initial review head `b1a0057` passed Windows and Ubuntu CI; check the exact current PR head before owner acceptance. The practical Speedy test remains open.

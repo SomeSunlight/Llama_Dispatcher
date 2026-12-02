@@ -64,8 +64,15 @@ class StrataBackend:
         self.config_artifact_source = None
 
     def register_session(self, db):
+        from dispatcher_core import _request_params_snapshot
+        loaded_config = {"aliases": {
+            alias: {"model": self.targets[alias],
+                    "parameters": _request_params_snapshot(self.sampling[alias])}
+            for alias in self.aliases
+        }}
         db.register_attachment(self.session_id, self.name, self.endpoint.base_url,
-                               self.config_artifact_sha256, self.config_artifact_source)
+                               self.config_artifact_sha256, self.config_artifact_source,
+                               loaded_config=loaded_config)
 
     def __repr__(self) -> str:
         return f"StrataBackend(endpoint={self.endpoint!r}, aliases={list(self.aliases)!r}, credential=<redacted>)"
@@ -256,12 +263,12 @@ class StrataBackend:
                     client_model=client_model, resolved_profile=None,
                     target_model=forwarded["model"],
                     alias_remapped=int(client_model != forwarded["model"]),
-                    stream=int(is_stream), req_temperature=forwarded.get("temperature"),
-                    req_top_p=forwarded.get("top_p"), req_top_k=forwarded.get("top_k"),
-                    req_min_p=forwarded.get("min_p"),
-                    req_max_tokens=forwarded.get("max_tokens"),
-                    req_enable_thinking=_extract_thinking(forwarded),
-                    effective_repeat_penalty=forwarded.get("repeat_penalty"),
+                    stream=int(is_stream), req_temperature=effective.get("temperature"),
+                    req_top_p=effective.get("top_p"), req_top_k=effective.get("top_k"),
+                    req_min_p=effective.get("min_p"),
+                    req_max_tokens=effective.get("max_tokens"),
+                    req_enable_thinking=_extract_thinking(effective),
+                    effective_repeat_penalty=effective.get("repeat_penalty"),
                     client_params=original, effective_params=effective,
                     parameter_changes=_parameter_changes(
                         original, effective, client_model, forwarded["model"], None,

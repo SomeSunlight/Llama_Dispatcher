@@ -31,7 +31,12 @@ migration copies only previously recorded values into newly added columns.
   that every option was honored. In S03 the consumed attach-file SHA-256
   identifies the exact loaded artifact; the system does not pretend this
   proves the original role declaration or actual native configuration.
-  S07 supplies the canonical declared/generated LaunchPlan distinction.
+  `v_engine_configuration` separates generated managed startup settings, the
+  safe loaded attach alias policy and known native facts from an explicit HTTP
+  probe. No raw attach credentials or request payloads are stored. A probe is
+  not evidence of applied per-request sampling parameters. S07 supplies the
+  canonical declared/generated LaunchPlan distinction; no missing declaration
+  is reconstructed.
 - `v_engine_requests`: original client safe controls, resolved alias policy,
   prepared outgoing controls, forwarded controls only when upstream HTTP
   headers were received, and separately nullable engine-observed parameters.
@@ -94,10 +99,11 @@ SELECT * FROM v_engine_model_config LIMIT 20;
 SELECT * FROM v_engine_inference_metrics LIMIT 20;
 SELECT * FROM v_engine_sessions;
 SELECT * FROM v_engine_lifecycle;
+SELECT * FROM v_engine_configuration;
 SELECT * FROM backend_metric_samples;
 ```
 
-On the historical-only copy, the last three queries should be empty. Existing
+On the historical-only copy, the last four queries should be empty. Existing
 historical measurements remain visible, with unknown S04 evidence NULL.
 Send the sanitized console summary and any observations; no DB contents,
 prompts or keys are needed. No production migration, no history merge, no

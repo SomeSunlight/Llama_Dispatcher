@@ -102,7 +102,7 @@ def review(source_path, destination_path):
                 raise ValueError("Migration is not idempotent")
             for view in ("v_engine_requests", "v_engine_sessions", "v_engine_runs",
                          "v_engine_model_config", "v_engine_inference_metrics",
-                         "v_engine_lifecycle"):
+                         "v_engine_lifecycle", "v_engine_configuration"):
                 migrated.execute(f"SELECT * FROM {view} LIMIT 1").fetchall()
         return before_version, counts, len(original_fk)
 

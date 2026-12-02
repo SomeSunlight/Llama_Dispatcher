@@ -69,7 +69,8 @@ class MetricsDatabase:
                             "backend_request_provenance", "backend_model_provenance",
                             "backend_metric_samples", "v_engine_requests",
                             "v_engine_sessions", "v_engine_model_config",
-                            "v_engine_lifecycle"}
+                            "v_engine_lifecycle", "backend_config_snapshots",
+                            "v_engine_configuration", "v_engine_runs", "v_engine_inference_metrics"}
                 objects = {r[0] for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
                 )}
@@ -226,13 +227,35 @@ class MetricsDatabase:
         )
 
     def register_attachment(self, session_id, backend_kind, endpoint,
-                            artifact_hash=None, artifact_source=None):
+                            artifact_hash=None, artifact_source=None, loaded_config=None):
         """Record the observation session, never an external process start."""
         with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
             if self._insert_session(conn, session_id, backend_kind, "attached", endpoint,
                                     artifact_hash=artifact_hash, artifact_source=artifact_source):
                 self._insert_backend_event(conn, session_id, "attachment_opened", "dispatcher")
+                if loaded_config is not None:
+                    self._insert_backend_config(conn, session_id, "loaded",
+                                                artifact_source or "loaded_attach_mapping",
+                                                loaded_config, artifact_hash)
+
+    def _insert_backend_config(self, conn, session_id, stage, source, config,
+                               artifact_hash=None, source_at=None):
+        conn.execute(
+            """INSERT INTO backend_config_snapshots
+               (session_id, collected_at, source_at, stage, source, artifact_sha256, config_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (session_id, _now_local(), source_at, stage, source, artifact_hash,
+             self._optional_json(config)),
+        )
+
+    def record_backend_config(self, session_id, stage, source, config,
+                              *, artifact_hash=None, source_at=None):
+        """Record explicitly sourced configuration evidence, never infer a stage."""
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("PRAGMA foreign_keys = ON")
+            self._insert_backend_config(conn, session_id, stage, source, config,
+                                        artifact_hash, source_at)
 
     def record_backend_event(self, session_id, event_type, *, source="dispatcher",
                              process_id=None, exit_code=None):

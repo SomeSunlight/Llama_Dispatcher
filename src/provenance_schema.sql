@@ -50,6 +50,20 @@ CREATE TABLE IF NOT EXISTS backend_model_provenance (
     args_source TEXT NOT NULL CHECK (args_source IN ('generated', 'engine_log'))
 );
 
+-- Configuration evidence is stage-specific. Loaded attach policy is not
+-- proof of declaration, generation or native interpretation.
+CREATE TABLE IF NOT EXISTS backend_config_snapshots (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES backend_sessions(session_id),
+    collected_at TEXT NOT NULL,
+    source_at TEXT,
+    stage TEXT NOT NULL CHECK (stage IN ('declared', 'generated', 'loaded', 'engine_observed')),
+    source TEXT NOT NULL,
+    artifact_sha256 TEXT,
+    config_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_backend_config_session ON backend_config_snapshots(session_id, id);
+
 -- S05 will provide actual native metric collection. Do not invent samples here.
 CREATE TABLE IF NOT EXISTS backend_metric_samples (
     id INTEGER PRIMARY KEY,
@@ -128,3 +142,13 @@ SELECT m.id AS measurement_id, m.run_id AS legacy_run_id, s.session_id,
        m.slot_id, m.task_id
 FROM metrics_serve m JOIN execution_runs r ON m.run_id = r.run_id
 LEFT JOIN backend_sessions s ON s.legacy_run_id = m.run_id;
+
+CREATE VIEW IF NOT EXISTS v_engine_configuration AS
+SELECT c.id AS snapshot_id, s.session_id, s.machine_id, s.backend_kind, s.ownership,
+       c.collected_at, c.source_at, c.stage, c.source, c.artifact_sha256, c.config_json
+FROM backend_config_snapshots c JOIN backend_sessions s USING (session_id)
+UNION ALL
+SELECT NULL, s.session_id, s.machine_id, s.backend_kind, s.ownership,
+       r.timestamp, NULL, 'generated', 'legacy_dispatcher_launch',
+       r.preset_sha256, r.startup_params
+FROM backend_sessions s JOIN execution_runs r ON r.run_id = s.legacy_run_id;

@@ -36,10 +36,11 @@
 Purpose: add engine-neutral, explicitly sourced provenance to SQLite without changing existing inference policy or process ownership.
 
 - [x] Read accepted baseline, #12, workflow and runtime ownership contract; identify v9 schema and existing v8 migration path.
-- [ ] Implement atomic additive schema migration, future-version guard, no mutation of existing v8/v9 rows, and unified views. Initial v10 schema and migration committed; focused verification pending.
-- [ ] Connect managed and attached request/lifecycle evidence to the new schema without inventing runs or observed parameters. Initial managed and attached write paths committed; regression verification pending.
-- [ ] Verify synthetic fresh/v8/v9 databases, idempotence, rollback, request privacy and lifecycle behavior.
-- [ ] Prepare offline copy-only owner review and record exact-head Windows/Ubuntu CI. Copy-only script and DataGrip guide added in [docs/S04-provenance.md](docs/S04-provenance.md); verification pending.
+- [x] Implement atomic additive schema migration, future-version guard, no mutation of existing v8/v9 rows, and unified views.
+- [x] Connect managed and attached request/lifecycle evidence to the new schema without inventing runs or observed parameters; separate loaded configuration and explicit native probe facts.
+- [x] Verify synthetic fresh/v8/v9 databases, idempotence, rollback, request privacy and lifecycle behavior: initial review head `b1a0057` passed [Windows/Ubuntu CI](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/46909520256). Additional HTTP-to-SQLite and configuration snapshot coverage is included in the final review candidate; exact-head CI is the next gate.
+- [x] Prepare offline copy-only owner review in [docs/S04-provenance.md](docs/S04-provenance.md).
+- [ ] Confirm exact final review head Windows/Ubuntu CI on [PR #38](https://github.com/SomeSunlight/Llama_Dispatcher/pull/38) before owner acceptance.
 - [ ] Owner practical acceptance and explicit approval; only then consider merge and accepted-baseline closure.
 
 No production database or engine action; no S05–S10 implementation. GitHub API branch edits are used because local Git network access is unavailable.

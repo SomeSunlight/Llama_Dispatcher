@@ -1724,13 +1724,13 @@ async def proxy_to_llama(path: str, request: Request):
                     target_model=target_model,
                     alias_remapped=alias_remapped,
                     stream=1 if is_stream else 0,
-                    req_temperature=req_data.get("temperature"),
-                    req_top_p=req_data.get("top_p"),
-                    req_top_k=req_data.get("top_k"),
-                    req_min_p=req_data.get("min_p"),
-                    req_max_tokens=req_data.get("max_tokens"),
-                    req_enable_thinking=_extract_thinking(req_data),
-                    effective_repeat_penalty=req_data.get("repeat_penalty"),
+                    req_temperature=effective_params.get("temperature"),
+                    req_top_p=effective_params.get("top_p"),
+                    req_top_k=effective_params.get("top_k"),
+                    req_min_p=effective_params.get("min_p"),
+                    req_max_tokens=effective_params.get("max_tokens"),
+                    req_enable_thinking=_extract_thinking(effective_params),
+                    effective_repeat_penalty=effective_params.get("repeat_penalty"),
                     client_params=client_params,
                     effective_params=effective_params,
                     parameter_changes=parameter_changes,
@@ -1749,8 +1749,8 @@ async def proxy_to_llama(path: str, request: Request):
                     upstream_status_code=upstream_status,
                     outcome=outcome,
                 )
-            except Exception as log_err:
-                print(f"[PROXY] Logging error: {log_err}")
+            except Exception:
+                print("[PROXY] Unable to record request audit.")
 
     media_type = "text/event-stream" if is_stream else "application/json"
     return StreamingResponse(_stream_and_log(), media_type=media_type)
@@ -1808,6 +1808,11 @@ async def debug_strata():
             "endpoint_available" if observed["available"] else "endpoint_unavailable",
             source="http_probe",
         )
+        facts = {key: observed[key] for key in ("native_model", "loaded", "images", "auto_load")
+                 if observed.get(key) is not None}
+        if facts:
+            orchestrator.db.record_backend_config(
+                attached.session_id, "engine_observed", "http_probe", facts)
     except Exception:
         print("[DB] Unable to record attachment probe.")
     return JSONResponse({"backend": "strata", "ownership": "attached", **observed},
