@@ -23,6 +23,14 @@
 - [ ] **S10 [#18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18):** heterogeneous attached engines and aliases, with resource/admission checks and explicit errors; no hidden second model or duplicate OS supervisor.
 - [ ] **Then, separately deferred:** independent approval-gated Strata [version/model updater (AIW #87)](https://github.com/SomeSunlight/ai-workstation/issues/87), followed by the isolated [Swift 1.5 GGUF versus compact PEFT-LoRA investigation (AIW #88)](https://github.com/SomeSunlight/ai-workstation/issues/88). Neither is a prerequisite to the working cut-over; no speed/quality guarantee is inferred from practitioner reports.
 
+### #35 — isolated legacy staging review block
+
+- [x] Inspect accepted main and historical PR comparison; preserve old PR head `7c66f7116892a6f574197213c65a7acea4d3c566` on `recovery/pr-32-pre-rebuild-7c66f71`.
+- [ ] Rebuild on accepted main, retaining only offline staging utility, focused tests, operator guide and this recovery checkpoint; no S03 changes.
+- [ ] Verify exact-head Windows/Ubuntu CI and prepare read-only owner preview.
+- [ ] Owner review/approval and separately authorized merge; owner alone decides whether to stage the instance.
+- [ ] Close accepted baseline before S04 (#12).
+
 ### Next session / review gate
 
 **First step:** inspect and isolate [PR #32](https://github.com/SomeSunlight/Llama_Dispatcher/pull/32) against accepted `main` as [#35](https://github.com/SomeSunlight/Llama_Dispatcher/issues/35); keep only its staging utility/tests/runbook in a clean main-based Draft PR. Review CI on Windows and Ubuntu; owner explicitly approves before squash merge, then performs its read-only staging preview and decides whether to apply. Follow with S04 [#12](https://github.com/SomeSunlight/Llama_Dispatcher/issues/12). No live Speedy changes during PR clean-up. Refer to root [STATE.md](STATE.md) for the concise current facts, and to historical sections below for prior context.
