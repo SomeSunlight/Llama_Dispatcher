@@ -100,8 +100,7 @@ An already larger DB will not collect. This is a safety cap, not a retention
 policy. Attached collector shutdown waits for the bounded in-flight scrape
 and transaction. Native key only in memory; no raw responses, arbitrary
 labels or error bodies. Integrated mode stores no new client ID on native
-records: the current upstream history ID has not been established as the
-same ID returned to the proxy. Direct and routed requests are both seen,
+records: upstream uses separate UUID generation for [native history](https://github.com/Niko1221/Strata/blob/03bb4f48bad58361bd44a3a5b360fa20ab0de6a8/terminal/serve/server.py#L6323-L6324) and [OpenAI chat completion IDs](https://github.com/Niko1221/Strata/blob/03bb4f48bad58361bd44a3a5b360fa20ab0de6a8/terminal/serve/server.py#L7122). No common explicit join key has been verified. Direct and routed requests are both seen,
 but route origin remains unknown. S04 dispatcher requests keep their
 authenticated client ID independently.
 
@@ -125,6 +124,17 @@ uv run --frozen python scripts/s05_review_telemetry.py --seconds 300 --interval 
 If the local review branch already exists, use git switch feature/13-strata-native-telemetry
 and git pull --ff-only instead of creating the tracking branch again.
 Use the **native** key, not the Goose S02 client key; do not send either.
+If the previous S03 DPAPI-protected native key file still exists and is valid
+for the current Windows account, the prompt can be replaced by this optional
+read-only alternative (same decryption as s03_speedy_gateway.ps1):
+
+```powershell
+$secure = ConvertTo-SecureString -String ((Get-Content -LiteralPath 'C:\Caddy\speedy-api-key.dpapi' -Raw).Trim())
+$env:STRATA_NATIVE_KEY = [System.Net.NetworkCredential]::new('', $secure).Password
+```
+
+Do not print the variable; if the old key is no longer valid use the current
+native key via Read-Host.
 Native endpoint defaults to http://127.0.0.1:8080 (override --endpoint only
 for another actual loopback port). No other HTTP calls than the two GETs.
 While it runs, use your existing productive Goose or Open WebUI normally;
@@ -201,3 +211,14 @@ version and counts of known/unknown fields. No need for engine restart,
 Goose reconfiguration, original data or secret. Actual native version, real
 field semantics on Speedy, inference impact and end-to-end client correlation
 remain acceptance questions. Synthetic unit tests are not native experiments.
+
+## Automated evidence
+
+Initial run 46921005602: Ubuntu passed (including ContextCanon), Windows
+failed one isolated-path test because a trusted Windows TEMP root could have
+an 8.3 alias. The fix canonicalizes the trusted root before checking every
+child for symbolic links/junctions and redirection. Exact code head a45c11f
+[run 46921399786](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/46921399786):
+Ubuntu and Windows green, 123 tests on each (one Windows platform skip).
+No drift in generated ContextCanon outputs. No real Strata requests were made
+by CI. Final documentation checkpoint verification belongs to PR #40.
