@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from pathlib import Path
 from contextlib import closing
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 from typing import Any
 
 
@@ -70,11 +70,14 @@ class MetricsDatabase:
                             "backend_metric_samples", "v_engine_requests",
                             "v_engine_sessions", "v_engine_model_config",
                             "v_engine_lifecycle", "backend_config_snapshots",
-                            "v_engine_configuration", "v_engine_runs", "v_engine_inference_metrics"}
+                            "v_engine_configuration", "v_engine_runs", "v_engine_inference_metrics",
+                            "backend_native_scrapes", "backend_native_requests",
+                            "v_backend_native_requests", "v_backend_native_samples", "v_backend_native_scrapes"}
                 objects = {r[0] for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
                 )}
-                if not required <= objects:
+                sample_columns = {r[1] for r in conn.execute("PRAGMA table_info(backend_metric_samples)")}
+                if not required <= objects or "native_scrape_id" not in sample_columns:
                     raise ValueError("Incomplete current SQLite provenance schema")
                 return
             self._execute_schema(conn, self.sql_file.read_text(encoding="utf-8"))
@@ -165,6 +168,14 @@ class MetricsDatabase:
             self._execute_schema(
                 conn, Path(__file__).with_name("provenance_schema.sql").read_text(encoding="utf-8")
             )
+            self._execute_schema(
+                conn, Path(__file__).with_name("native_telemetry_schema.sql").read_text(encoding="utf-8")
+            )
+            if "native_scrape_id" not in {r[1] for r in conn.execute("PRAGMA table_info(backend_metric_samples)")}:
+                conn.execute("ALTER TABLE backend_metric_samples ADD COLUMN native_scrape_id "
+                             "INTEGER REFERENCES backend_native_scrapes(id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_backend_samples_native_scrape "
+                         "ON backend_metric_samples(native_scrape_id)")
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             if added:
                 print("[DB] Additive proxy schema upgrade: " + ", ".join(added))

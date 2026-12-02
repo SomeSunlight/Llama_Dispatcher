@@ -2017,7 +2017,12 @@ def main():
         help="Only compile ensemble/profile to llama.cpp INI and display the start command.",
     )
 
+    parser.add_argument("--strata-telemetry", action="store_true",
+                        help="Opt in to native read-only telemetry (60-second polling).")
+
     args, unknown = parser.parse_known_args()
+    if args.strata_telemetry and not (args.mode == "serve" and args.strata_config):
+        parser.error("--strata-telemetry requires serve --strata-config")
     overrides = parse_cli_overrides(unknown)
     try:
         CLIENT_SECURITY = load_client_security()
@@ -2078,9 +2083,23 @@ def main():
         async def attach_lifespan(app: FastAPI):
             install_quiet_health_logging()
             attached.register_session(orchestrator.db)
+            stop = asyncio.Event()
+            telemetry_task = None
+            if args.strata_telemetry:
+                from strata_telemetry import NativeCollector
+                collector = NativeCollector(orchestrator.db, attached.session_id,
+                                            attached.endpoint.base_url, attached.headers(),
+                                            transport=attached.transport)
+                telemetry_task = asyncio.create_task(collector.run(stop))
             try:
                 yield
             finally:
+                stop.set()
+                if telemetry_task is not None:
+                    try:
+                        await telemetry_task
+                    except Exception:
+                        print("[STRATA] Native telemetry collector stopped with an error.")
                 orchestrator.is_running = False  # No external service operation.
                 try:
                     orchestrator.db.record_backend_event(attached.session_id, "attachment_closed")
