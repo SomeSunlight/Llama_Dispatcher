@@ -227,5 +227,5 @@ Future ContextCanon authoring/discovery improvements and the generated project m
 - [x] Verify upstream native API field semantics and identity boundaries (Niko1221/Strata 03bb4f4; Speedy version still unknown).
 - [x] Implement bounded opt-in collection and persistent native evidence using S04; no engine ownership or speculative request join (schema v11, default off).
 - [x] Author focused tests, SQL review queries and isolated Speedy instructions; execution/CI not yet confirmed.
-- [ ] Verify exact review head Windows/Ubuntu CI and record limitations.
+- [ ] Verify exact review head Windows/Ubuntu CI and record limitations. Initial run 46921005602: Ubuntu passed incl. ContextCanon; Windows 121 of 122 tests without error (one platform skip, one path-test error due to TEMP short-name normalization). Correct checkout-root canonicalization without permitting symlinks/junctions; extend read-only smoke to v11. Rerun both platforms.
 - [ ] Owner live acceptance and separate merge approval; no later phase.

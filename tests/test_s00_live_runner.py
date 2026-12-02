@@ -112,6 +112,8 @@ class SmokeRunnerTests(unittest.TestCase):
             with closing(sqlite3.connect(path)) as conn, conn:
                 self.assertEqual(conn.execute(
                     "SELECT COUNT(*) FROM metrics_proxy_requests").fetchone()[0], 1)
+                conn.execute("PRAGMA user_version=11")
+            self.assertEqual(smoke.read_db_metadata(path)["schema_version"], 11)
 
     def test_child_unittest_uses_utf8_independently_of_windows_codepage(self):
         completed = SimpleNamespace(stdout="", stderr="Ran 43 tests in 1.0s\\nOK", returncode=0)

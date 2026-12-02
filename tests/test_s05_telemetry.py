@@ -204,6 +204,20 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
             c.execute("CREATE TABLE s05_review_identity (name TEXT PRIMARY KEY)")
             c.execute("INSERT INTO s05_review_identity VALUES ('S05_Test')")
         self.assertEqual(review_path(self.root, "S05_Test", True), path)
+        self.assertEqual(path, self.root.resolve() / "instances" / "S05_Test" / "data" / "metrics.s05-review.db")
+
+    def test_review_path_rejects_redirected_instance(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        instances = self.root / "instances"
+        instances.mkdir()
+        try:
+            (instances / "S05_Link").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest("Directory symlinks unavailable on this host")
+        with self.assertRaises(ValueError):
+            review_path(self.root, "S05_Link", False)
+        self.assertFalse((outside / "data").exists())
 
 
 if __name__ == "__main__":

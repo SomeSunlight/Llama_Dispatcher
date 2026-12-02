@@ -78,7 +78,9 @@ backfill, no changes to proxy attribution or old views. Existing S04 sample
 rows keep NULL scrape links. Every scrape (including HTTP/transport failures)
 and its allowlisted samples/new requests are atomic. Existing schema v10
 files upgrade only on opening them with this new build; do not open production
-or historical databases during review. Rollback is to the untouched prior
+or historical databases during review. To reproduce exactly the accepted v10
+S04 review, use its pinned S04 commit: the migration helper on S05 follows
+SCHEMA_VERSION=11. Rollback is to the untouched prior
 installation/database; never downgrade v11 in place. Source and observer time
 are separate; periodic gauges, cumulative native reported counters, and
 individual settled requests have different storage semantics.
@@ -120,7 +122,8 @@ if (-not $env:STRATA_NATIVE_KEY) {
 uv run --frozen python scripts/s05_review_telemetry.py --seconds 300 --interval 30
 ```
 
-If already on the review branch, use git pull --ff-only instead of switch.
+If the local review branch already exists, use git switch feature/13-strata-native-telemetry
+and git pull --ff-only instead of creating the tracking branch again.
 Use the **native** key, not the Goose S02 client key; do not send either.
 Native endpoint defaults to http://127.0.0.1:8080 (override --endpoint only
 for another actual loopback port). No other HTTP calls than the two GETs.

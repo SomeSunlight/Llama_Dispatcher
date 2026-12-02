@@ -20,11 +20,16 @@ from strata_telemetry import NativeCollector, validate_endpoint
 def review_path(root, name, resume):
     if not re.fullmatch(r"S05_[A-Za-z0-9_-]{1,48}", name):
         raise ValueError("Use a new S05_ review name")
+    # Canonicalize the trusted checkout root first: Windows TEMP can use an
+    # 8.3 short-name alias even when no directory is redirected.
+    root = root.resolve(strict=True)
     parent = root / "instances" / name / "data"
     path = parent / "metrics.s05-review.db"
-    # Refuse symlinks/junctions to another path, including a pre-existing DB.
-    if path.resolve() != path.absolute():
-        raise ValueError("Review destination must not be redirected")
+    # Refuse any link/reparse redirection BELOW the trusted root, even a
+    # junction that resolves back inside the checkout. Broken links fail too.
+    for candidate in (root / "instances", root / "instances" / name, parent, path):
+        if candidate.is_symlink() or candidate.is_junction() or candidate.resolve() != candidate:
+            raise ValueError("Review destination must not be redirected")
     if resume:
         if not path.is_file() or path.stat().st_nlink != 1:
             raise ValueError("Missing or linked review database")
