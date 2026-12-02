@@ -31,6 +31,19 @@
 - [x] Owner completed practical preview, explicit apply, Git/SQLite verification and squash merge of PR #32 (`19296a0`). Exact review head `c95a98c` passed [Windows and Ubuntu CI](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/46884394744).
 - [x] Record accepted baseline and next S04 gate in this documentation checkpoint (review separately; no new implementation).
 
+### S04 #12 — implementation checkpoint (conventional mode)
+
+Purpose: add engine-neutral, explicitly sourced provenance to SQLite without changing existing inference policy or process ownership.
+
+- [x] Read accepted baseline, #12, workflow and runtime ownership contract; identify v9 schema and existing v8 migration path.
+- [ ] Implement atomic additive schema migration, future-version guard, no mutation of existing v8/v9 rows, and unified views.
+- [ ] Connect managed and attached request/lifecycle evidence to the new schema without inventing runs or observed parameters.
+- [ ] Verify synthetic fresh/v8/v9 databases, idempotence, rollback, request privacy and lifecycle behavior.
+- [ ] Prepare offline copy-only owner review and record exact-head Windows/Ubuntu CI.
+- [ ] Owner practical acceptance and explicit approval; only then consider merge and accepted-baseline closure.
+
+No production database or engine action; no S05–S10 implementation. GitHub API branch edits are used because local Git network access is unavailable.
+
 ### Next session / review gate
 
 **Next development block:** [S04 #12](https://github.com/SomeSunlight/Llama_Dispatcher/issues/12), additive engine-neutral SQLite lifecycle/config/request provenance with backward compatibility and synthetic migration tests. Keep the separate staged `Speedy_Win` snapshot for owner testing; do not migrate the actual historical or active S03 database or start a second engine. S05–S10 and deferred external updater/Swift retain their original order. Refer to [STATE.md](STATE.md).
