@@ -22,3 +22,7 @@
 
 - No service stop, restart, install/download, new model, key rotation, new model process, overwrite of either SQLite database, legacy code replacement, automatic merge or private Windows configuration edit was done for this documentation checkpoint.
 - **Next chat:** read root `CONTEXT.md`, this `STATE.md`, top of `PLAN.md` and [S04 #12](https://github.com/SomeSunlight/Llama_Dispatcher/issues/12). Work on an isolated review branch using synthetic DB fixtures; retain the staged historical copy for owner-controlled checks. No productive migration, S07 cut-over or external updater experiments.
+
+## S04 review branch — not accepted
+
+The isolated `s04-engine-neutral-provenance` branch implements the initial v10 schema, managed/attached evidence, migration checks and offline copy-only owner procedure in [docs/S04-provenance.md](docs/S04-provenance.md). See active PLAN for verification state. No production database was opened or migrated; the accepted baseline above remains unchanged.

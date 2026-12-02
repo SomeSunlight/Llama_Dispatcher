@@ -910,6 +910,7 @@ class LlamaOrchestrator:
             "main_alias": main_alias,
         }
 
+        listener_reported = False
         while True:
             try:
                 line = await stream.readline()
@@ -923,6 +924,10 @@ class LlamaOrchestrator:
             raw_line = line.decode("utf-8", errors="ignore").strip()
             clean_line = self.ansi_escape.sub("", raw_line)
             print(raw_line)
+            # A listener log is evidence of a listener, not of loaded-model readiness.
+            if not listener_reported and re.search(r"\bmain:\s+server is listening on\b", clean_line):
+                self._backend_event(run_id, "listener_reported", source="engine_log")
+                listener_reported = True
 
             pid_match = re.match(r"^\[(\d+)\]\s+(.*)$", clean_line)
             child_port = pid_match.group(1) if pid_match else None
@@ -1179,6 +1184,7 @@ class LlamaOrchestrator:
                 uptime = asyncio.get_event_loop().time() - start_time
                 if uptime < 45.0:
                     print(f"\n[FATAL] Server crashed immediately on startup ({uptime:.1f}s). Aborting.")
+                    self._backend_event(run_id, "early_exit")
                     self.is_running = False
                     os._exit(1)
                 else:
@@ -1282,6 +1288,7 @@ class LlamaOrchestrator:
                         f"({uptime:.1f}s); llama-server exit code: "
                         f"{exit_code}{hex_code}. Aborting.", flush=True
                     )
+                    self._backend_event(run_id, "early_exit")
                     self.is_running = False
                     os._exit(1)
                 else:
@@ -1480,7 +1487,7 @@ def _extract_thinking(req_data: dict) -> int | None:
 # images, files or messages. Forward them unchanged but NEVER persist their values.
 _SAFE_PARAMETER_KEYS = frozenset({
     "model", "stream", "temperature", "top_p", "top_k", "min_p",
-    "max_tokens", "max_completion_tokens", "n", "seed", "stop",
+    "max_tokens", "max_completion_tokens", "n", "seed",
     "presence_penalty", "frequency_penalty", "repeat_penalty",
     "reasoning_effort", "reasoning_budget_tokens", "thinking_budget", "stream_options",
     "mirostat", "mirostat_tau", "mirostat_eta", "typical_p", "min_keep",
@@ -1493,13 +1500,30 @@ _REQUEST_CONTENT_KEYS = frozenset({
 
 def _request_params_snapshot(req_data: dict[str, Any]) -> dict[str, Any]:
     """Store only known-safe controls, not prompt, tool or unknown extension data."""
+    def safe_control(key, value):
+        if value is None or isinstance(value, (bool, int, float)):
+            return True
+        if not isinstance(value, str):
+            return False
+        if key == "model":
+            return True  # existing model identifier (also stored in dedicated columns)
+        if key == "reasoning_effort":
+            return value in {"none", "minimal", "low", "medium", "high", "xhigh"}
+        # Some legacy compiled controls are numeric strings. Never copy free
+        # text from a parameter field, even when its name is allowlisted.
+        return len(value) <= 64 and (
+            value.lower() in {"true", "false"} or
+            re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", value)
+            is not None
+        )
+
     safe = {k: v for k, v in req_data.items()
-            if k in _SAFE_PARAMETER_KEYS and not isinstance(v, (dict, list))}
+            if k in _SAFE_PARAMETER_KEYS and safe_control(k, v)}
     ctk = req_data.get("chat_template_kwargs")
     if isinstance(ctk, dict):
         safe_ctk = {k: v for k, v in ctk.items()
                     if k in ("enable_thinking", "thinking_budget", "reasoning_effort")
-                    and isinstance(v, (bool, int, float, str))}
+                    and safe_control(k, v)}
         if safe_ctk:
             safe["chat_template_kwargs"] = safe_ctk
     return safe
@@ -1830,8 +1854,8 @@ async def debug_preview(request: Request):
     def safe_strata_preview_value(key: str, value: Any) -> Any:
         if key == "chat_template_kwargs":
             return _request_params_snapshot({key: value}).get(key, "<redacted>")
-        if key in _SAFE_PARAMETER_KEYS and not isinstance(value, (dict, list)):
-            return value
+        if key in _SAFE_PARAMETER_KEYS:
+            return _request_params_snapshot({key: value}).get(key, "<redacted>")
         return "<redacted>"
 
     injected = {
@@ -1893,6 +1917,9 @@ async def api_switch_ensemble(request: ServeRequest):
 
     if orchestrator.current_process:
         orchestrator.is_running = False
+        active_run = getattr(orchestrator, "_active_run_id", None)
+        if active_run is not None:
+            orchestrator._backend_event(active_run, "switch_requested")
         orchestrator.current_process.terminate()
         await orchestrator.current_process.wait()
 

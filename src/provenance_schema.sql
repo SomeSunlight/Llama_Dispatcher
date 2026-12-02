@@ -34,12 +34,11 @@ CREATE INDEX IF NOT EXISTS idx_backend_events_session ON backend_lifecycle_event
 CREATE TABLE IF NOT EXISTS backend_request_provenance (
     request_id INTEGER PRIMARY KEY REFERENCES metrics_proxy_requests(id),
     session_id TEXT NOT NULL REFERENCES backend_sessions(session_id),
-    received_at TEXT NOT NULL,
+    received_at TEXT,
     policy_source TEXT,
     resolved_policy_json TEXT,
     upstream_status_code INTEGER,
     outcome TEXT,
-    forwarded_params_json TEXT,
     engine_observed_params_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_backend_request_session ON backend_request_provenance(session_id, request_id);
@@ -70,11 +69,13 @@ SELECT p.id AS request_id, p.machine_id, p.timestamp AS recorded_at,
        q.received_at, q.session_id, s.backend_kind, s.ownership,
        s.dispatcher_platform, s.endpoint AS engine_endpoint,
        p.run_id AS legacy_run_id, s.engine_run_id, s.engine_started_at,
-       COALESCE(s.engine_version, r.llama_version) AS engine_version,
+       s.engine_version, r.llama_version AS legacy_binary_version,
        p.client_id, p.client_model, p.resolved_profile, p.target_model,
        p.policy_mode, q.policy_source, q.resolved_policy_json,
        p.client_params_json, p.effective_params_json AS prepared_params_json,
-       q.forwarded_params_json, q.engine_observed_params_json,
+       CASE WHEN q.upstream_status_code IS NOT NULL THEN p.effective_params_json END
+           AS forwarded_params_json,
+       q.engine_observed_params_json,
        p.parameter_changes_json, q.upstream_status_code, q.outcome,
        p.prompt_tokens, p.completion_tokens, p.ttft, p.duration, p.status_code,
        p.finish_reason, p.stream, p.endpoint AS request_endpoint
@@ -107,3 +108,23 @@ SELECT e.id AS event_id, e.session_id, s.machine_id, s.backend_kind, s.ownership
        s.legacy_run_id, e.collected_at, e.source_at, e.source, e.event_type,
        e.process_id, e.exit_code
 FROM backend_lifecycle_events e JOIN backend_sessions s USING (session_id);
+
+-- Historical run and native model inference views remain separate from proxy
+-- requests: there is no reliable one-to-one join between these measurements.
+CREATE VIEW IF NOT EXISTS v_engine_runs AS
+SELECT r.run_id AS legacy_run_id, s.session_id, r.machine_id, r.timestamp,
+       s.backend_kind, s.ownership, s.dispatcher_platform, s.endpoint,
+       r.tool_mode, r.ensemble_name, r.llama_version AS legacy_binary_version,
+       r.llama_binary AS generated_binary, r.cli_command AS generated_command,
+       r.startup_params AS generated_startup_params, r.preset_sha256
+FROM execution_runs r LEFT JOIN backend_sessions s ON s.legacy_run_id = r.run_id;
+
+CREATE VIEW IF NOT EXISTS v_engine_inference_metrics AS
+SELECT m.id AS measurement_id, m.run_id AS legacy_run_id, s.session_id,
+       r.machine_id, s.backend_kind, m.timestamp, m.model_alias,
+       m.runtime_instance_id, m.p_tokens AS prompt_tokens,
+       m.g_tokens AS completion_tokens, m.i_speed AS ingest_tokens_per_second,
+       m.g_speed AS generation_tokens_per_second, m.duration, m.child_port,
+       m.slot_id, m.task_id
+FROM metrics_serve m JOIN execution_runs r ON m.run_id = r.run_id
+LEFT JOIN backend_sessions s ON s.legacy_run_id = m.run_id;

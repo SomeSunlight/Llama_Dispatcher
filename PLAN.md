@@ -39,7 +39,7 @@ Purpose: add engine-neutral, explicitly sourced provenance to SQLite without cha
 - [ ] Implement atomic additive schema migration, future-version guard, no mutation of existing v8/v9 rows, and unified views. Initial v10 schema and migration committed; focused verification pending.
 - [ ] Connect managed and attached request/lifecycle evidence to the new schema without inventing runs or observed parameters. Initial managed and attached write paths committed; regression verification pending.
 - [ ] Verify synthetic fresh/v8/v9 databases, idempotence, rollback, request privacy and lifecycle behavior.
-- [ ] Prepare offline copy-only owner review and record exact-head Windows/Ubuntu CI.
+- [ ] Prepare offline copy-only owner review and record exact-head Windows/Ubuntu CI. Copy-only script and DataGrip guide added in [docs/S04-provenance.md](docs/S04-provenance.md); verification pending.
 - [ ] Owner practical acceptance and explicit approval; only then consider merge and accepted-baseline closure.
 
 No production database or engine action; no S05–S10 implementation. GitHub API branch edits are used because local Git network access is unavailable.

@@ -65,6 +65,16 @@ class MetricsDatabase:
             if version > SCHEMA_VERSION:
                 raise ValueError(f"Unsupported newer SQLite schema: {version}")
             if version == SCHEMA_VERSION:
+                required = {"backend_sessions", "backend_lifecycle_events",
+                            "backend_request_provenance", "backend_model_provenance",
+                            "backend_metric_samples", "v_engine_requests",
+                            "v_engine_sessions", "v_engine_model_config",
+                            "v_engine_lifecycle"}
+                objects = {r[0] for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
+                )}
+                if not required <= objects:
+                    raise ValueError("Incomplete current SQLite provenance schema")
                 return
             self._execute_schema(conn, self.sql_file.read_text(encoding="utf-8"))
 
@@ -193,7 +203,17 @@ class MetricsDatabase:
             (session_id, self.machine_id, kind, ownership, self._platform(),
              _now_local(), endpoint, run_id, version, artifact_hash, artifact_source),
         )
-        return cur.rowcount == 1
+        if cur.rowcount == 1:
+            return True
+        existing = conn.execute(
+            """SELECT machine_id, backend_kind, ownership, endpoint, legacy_run_id,
+                      engine_version, config_artifact_sha256, config_artifact_source
+               FROM backend_sessions WHERE session_id = ?""", (session_id,)
+        ).fetchone()
+        if existing != (self.machine_id, kind, ownership, endpoint, run_id,
+                        version, artifact_hash, artifact_source):
+            raise ValueError("Conflicting backend session identity")
+        return False
 
     @staticmethod
     def _insert_backend_event(conn, session_id, event_type, source,
@@ -480,16 +500,17 @@ class MetricsDatabase:
             # A historical execution_run may have no S04 session. Do not infer
             # one from a name, endpoint, or the current machine configuration.
             sid = session_id or run_id
-            if sid is not None and conn.execute(
-                "SELECT 1 FROM backend_sessions WHERE session_id = ?", (sid,)
-            ).fetchone():
+            linked = conn.execute(
+                "SELECT legacy_run_id FROM backend_sessions WHERE session_id = ?", (sid,)
+            ).fetchone() if sid is not None else None
+            if session_id is not None and linked != (run_id,):
+                raise ValueError("Request/session correlation mismatch")
+            if linked is not None:
                 conn.execute(
                     """INSERT INTO backend_request_provenance (
                         request_id, session_id, received_at, policy_source,
-                        resolved_policy_json, upstream_status_code, outcome,
-                        forwarded_params_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (cur.lastrowid, sid, received_at or _now_local(), policy_source,
-                     self._optional_json(resolved_policy), upstream_status_code, outcome,
-                     self._optional_json(effective_params) if upstream_status_code is not None else None),
+                        resolved_policy_json, upstream_status_code, outcome
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (cur.lastrowid, sid, received_at, policy_source,
+                     self._optional_json(resolved_policy), upstream_status_code, outcome),
                 )
