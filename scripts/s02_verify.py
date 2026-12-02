@@ -422,7 +422,7 @@ def verify_sqlite(instance: str, require_clients: bool) -> None:
     require(db.is_file(), "Instance metrics.db missing; cannot verify persisted identity.")
     with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         v = conn.execute("PRAGMA user_version").fetchone()[0]
-        require(v == 9, f"Expected SQLite schema v9, observed v{v}.")
+        require(v in (9, 10), f"Expected SQLite schema v9/v10, observed v{v}.")
         cols = {x[1] for x in conn.execute("PRAGMA table_info(metrics_proxy_requests)")}
         require({"client_id", "policy_mode"}.issubset(cols), "Missing client audit columns.")
         if require_clients:

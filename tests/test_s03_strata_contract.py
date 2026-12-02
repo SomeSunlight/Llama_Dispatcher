@@ -282,6 +282,68 @@ class HttpContracts(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(saved["completion_tokens"])
         self.assertIsNone(saved["run_id"])
 
+    async def test_s04_real_sqlite_behind_mock_http(self):
+        from contextlib import closing
+        import sqlite3
+        import tempfile
+        from database_manager import MetricsDatabase
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "metrics.db"
+            self.orc.db = MetricsDatabase(path, ROOT / "src" / "init_db.sql",
+                                          machine_id="synthetic")
+            config_path = Path(folder) / "attach.json"
+            raw = json.dumps(configuration()).encode("utf-8")
+            config_path.write_bytes(raw)
+            self.backend = StrataBackend.from_file(
+                config_path, environ={"S03_NATIVE_KEY": "native-test-secret"},
+                transport=self.transport)
+            self.orc.strata_attach = self.backend
+            self.assertEqual((await core.debug_strata()).status_code, 200)
+            body = {"model": "agent", "temperature": 0.9,
+                    "top_k": "private-control", "stop": "private-stop",
+                    "messages": [{"role": "user", "content": "private-prompt"}]}
+            reply = await core.proxy_to_llama("chat/completions", incoming(body, policy="default"))
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual(self.last_body["stop"], "private-stop")
+            self.assertEqual(self.last_body["temperature"], 0.9)
+            self.streaming = True
+            reply = await core.proxy_to_llama(
+                "chat/completions", incoming({"model": "agent", "stream": True}))
+            it = reply.body_iterator
+            await anext(it)
+            await it.aclose()
+
+            with closing(sqlite3.connect(path)) as conn:
+                rows = conn.execute(
+                    "SELECT ownership, legacy_run_id, engine_run_id, engine_started_at, "
+                    "client_model, target_model, resolved_policy_json, forwarded_params_json, "
+                    "engine_observed_params_json, outcome, prompt_tokens "
+                    "FROM v_engine_requests ORDER BY request_id").fetchall()
+                self.assertEqual(len(rows), 2)
+                self.assertEqual(rows[0][:6], ("attached", None, None, None, "agent", "strata"))
+                self.assertEqual(json.loads(rows[0][6])["temperature"], 0.2)
+                self.assertEqual(json.loads(rows[0][7])["temperature"], 0.9)
+                self.assertIsNone(rows[0][8])
+                self.assertEqual(rows[0][9:], ("response_complete", 7))
+                self.assertEqual(rows[1][9:], ("interrupted", None))
+                configs = conn.execute(
+                    "SELECT stage, source, artifact_sha256, config_json "
+                    "FROM v_engine_configuration ORDER BY snapshot_id").fetchall()
+                self.assertEqual(len(configs), 2)
+                self.assertEqual(configs[0][:3],
+                                 ("loaded", "loaded_attach_file", hashlib.sha256(raw).hexdigest()))
+                self.assertEqual(json.loads(configs[0][3])["aliases"]["agent"]["model"], "strata")
+                self.assertEqual(configs[1][:3], ("engine_observed", "http_probe", None))
+                self.assertTrue(json.loads(configs[1][3])["loaded"])
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM execution_runs").fetchone()[0], 0)
+                self.assertEqual(conn.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+                dump = "\n".join(conn.iterdump())
+                for secret in ("private-control", "private-stop", "private-prompt",
+                               "native-test-secret", "disposable-client-credential"):
+                    self.assertNotIn(secret, dump)
+
     async def test_native_control_routes_are_never_forwarded(self):
         response = await core.proxy_to_llama("unload", incoming({"model": "agent"}))
         self.assertEqual(response.status_code, 404)
