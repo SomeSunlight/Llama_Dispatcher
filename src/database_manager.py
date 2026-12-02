@@ -2,6 +2,9 @@ import datetime
 import json
 import sqlite3
 from pathlib import Path
+from contextlib import closing
+
+SCHEMA_VERSION = 10
 from typing import Any
 
 
@@ -33,22 +36,35 @@ class MetricsDatabase:
         self.sql_file = Path(sql_file)
         self.machine_id = machine_id
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._init_db()
         self._upgrade_schema()
 
-    def _init_db(self):
-        if not self.sql_file.exists():
-            print(f"[WARNING] SQL init file {self.sql_file} not found. Schema creation skipped.")
-            return
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("PRAGMA foreign_keys = ON")
-            with open(self.sql_file, "r", encoding="utf-8") as f:
-                conn.executescript(f.read())
+    @staticmethod
+    def _execute_schema(conn: sqlite3.Connection, script: str) -> None:
+        # executescript implicitly commits an open transaction. Execute complete
+        # statements individually so all DDL and user_version roll back together.
+        pending = ""
+        for line in script.splitlines(keepends=True):
+            pending += line
+            if sqlite3.complete_statement(pending):
+                conn.execute(pending)
+                pending = ""
+        if pending.strip() and not all(
+            not line.strip() or line.lstrip().startswith("--")
+            for line in pending.splitlines()
+        ):
+            raise ValueError("Incomplete SQLite schema statement")
 
     def _upgrade_schema(self):
-        """Apply additive, idempotent schema migrations while preserving measurements."""
-        with sqlite3.connect(self.db_path) as conn:
+        """Upgrade under one write lock; never downgrade or rewrite v8/v9 rows."""
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("BEGIN IMMEDIATE")
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > SCHEMA_VERSION:
+                raise ValueError(f"Unsupported newer SQLite schema: {version}")
+            if version == SCHEMA_VERSION:
+                return
+            self._execute_schema(conn, self.sql_file.read_text(encoding="utf-8"))
 
             # v4 → v5: machine_id in execution_runs
             cols = [row[1] for row in conn.execute("PRAGMA table_info(execution_runs)")]
@@ -67,8 +83,7 @@ class MetricsDatabase:
 
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if "metrics_proxy_requests" not in tables:
-                conn.execute("PRAGMA user_version = 9")
-                return
+                raise ValueError("Missing metrics_proxy_requests after schema initialization")
 
             pcols = {row[1] for row in conn.execute("PRAGMA table_info(metrics_proxy_requests)")}
             additions = {
@@ -96,28 +111,24 @@ class MetricsDatabase:
                     conn.execute(f"ALTER TABLE metrics_proxy_requests ADD COLUMN {column} {sql_type}")
                     added.append(column)
 
-            # Historical req_* values were logged after Dispatcher transformation. They can
-            # therefore be copied safely to effective_* fields. The original client alias and
-            # client parameters were never stored and deliberately remain NULL.
-            conn.execute(
-                """
-                UPDATE metrics_proxy_requests
-                SET target_model = COALESCE(target_model, model_requested),
-                    effective_temperature = COALESCE(effective_temperature, req_temperature),
-                    effective_top_p = COALESCE(effective_top_p, req_top_p),
-                    effective_top_k = COALESCE(effective_top_k, req_top_k),
-                    effective_min_p = COALESCE(effective_min_p, req_min_p),
-                    effective_max_tokens = COALESCE(effective_max_tokens, req_max_tokens),
-                    effective_enable_thinking = COALESCE(effective_enable_thinking, req_enable_thinking)
-                WHERE target_model IS NULL
-                   OR effective_temperature IS NULL
-                   OR effective_top_p IS NULL
-                   OR effective_top_k IS NULL
-                   OR effective_min_p IS NULL
-                   OR effective_max_tokens IS NULL
-                   OR effective_enable_thinking IS NULL
-                """
-            )
+            # Only the pre-v8 compatibility migration needs this backfill.
+            # Copy previously recorded effective values only into NEW columns.
+            # An existing NULL in v8/v9 is evidence of missingness, not a gap
+            # to fill from present-day configuration.
+            if version < 8:
+                legacy_sources = {
+                    "target_model": "model_requested",
+                    "effective_temperature": "req_temperature",
+                    "effective_top_p": "req_top_p",
+                    "effective_top_k": "req_top_k",
+                    "effective_min_p": "req_min_p",
+                    "effective_max_tokens": "req_max_tokens",
+                    "effective_enable_thinking": "req_enable_thinking",
+                }
+                for column, source in legacy_sources.items():
+                    if column in added:
+                        conn.execute(f"UPDATE metrics_proxy_requests SET {column} = {source}")
+
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_proxy_requests_timestamp "
                 "ON metrics_proxy_requests(timestamp)"
@@ -138,7 +149,10 @@ class MetricsDatabase:
                 "CREATE INDEX IF NOT EXISTS idx_proxy_requests_client_id "
                 "ON metrics_proxy_requests(client_id)"
             )
-            conn.execute("PRAGMA user_version = 9")
+            self._execute_schema(
+                conn, Path(__file__).with_name("provenance_schema.sql").read_text(encoding="utf-8")
+            )
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             if added:
                 print("[DB] Additive proxy schema upgrade: " + ", ".join(added))
 

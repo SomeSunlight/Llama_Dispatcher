@@ -1,8 +1,8 @@
--- Llama Dispatcher metrics schema v9 (S02 client identity)
+-- Llama Dispatcher compatibility tables/views (v9 layout).
+-- database_manager.py owns the atomic version transition, including S04.
 -- New column machine_id in execution_runs for multi-instance support.
 -- Existing v4 databases are migrated via _upgrade_schema() in database_manager.py.
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 9;
 
 CREATE TABLE IF NOT EXISTS execution_runs (
     run_id TEXT PRIMARY KEY,
