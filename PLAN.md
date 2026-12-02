@@ -220,3 +220,12 @@ Future ContextCanon authoring/discovery improvements and the generated project m
 - [ ] Owner separately verifies representative complex Goose/Open WebUI traffic, reasoning/tools/vision/cancellation on Speedy; keep the direct Caddy `/strata/v1` path available. This is the meaningful functional acceptance; no automatic production cutover.
 - [ ] Owner reviews actual evidence and explicitly approves; perform exact-head checks before a separately authorized merge. Speedy/Caddy/Goose/Open WebUI production cutover is a different owner gate.
 
+
+## S05 implementation block — #13 (conventional mode)
+
+- [x] Confirm accepted S04 and documentation baseline (9b3ede3).
+- [ ] Verify upstream native API field semantics and identity boundaries.
+- [ ] Implement bounded opt-in collection and persistent native evidence using S04; no engine ownership or speculative request join.
+- [ ] Add focused tests, SQL review queries and isolated Speedy instructions.
+- [ ] Verify exact review head Windows/Ubuntu CI and record limitations.
+- [ ] Owner live acceptance and separate merge approval; no later phase.
