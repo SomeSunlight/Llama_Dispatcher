@@ -46,7 +46,7 @@ async def run(args, key):
     if not endpoint.startswith(("http://127.0.0.1:", "http://localhost:", "http://[::1]:")):
         raise ValueError("Review requires a direct loopback HTTP endpoint")
     path = review_path(ROOT, args.name, args.resume)
-    db = MetricsDatabase(path, ROOT / "src" / "init_db.sql", machine_id=args.name)
+    db = MetricsDatabase(path, ROOT / "src" / "init_db.sql", machine_id="unknown")
     if not args.resume:
         with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("CREATE TABLE s05_review_identity (name TEXT PRIMARY KEY)")
@@ -57,7 +57,11 @@ async def run(args, key):
                                 interval=args.interval)
     stop = asyncio.Event()
     print(f"Review database: {path}", flush=True)
+    observed = False
     def report(route, outcome, inserted):
+        nonlocal observed
+        if route.startswith("/metrics") and outcome in ("ok", "partial"):
+            observed = True
         print(f"{route}: {outcome}; new native requests: {inserted}", flush=True)
     timer = asyncio.get_running_loop().call_later(args.seconds, stop.set)
     try:
@@ -65,6 +69,8 @@ async def run(args, key):
     finally:
         timer.cancel()
         db.record_backend_event(sid, "attachment_closed", source="s05_review")
+    if not observed:
+        raise ValueError("No usable metrics observation in this review")
 
 
 def main():

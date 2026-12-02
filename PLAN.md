@@ -225,7 +225,7 @@ Future ContextCanon authoring/discovery improvements and the generated project m
 
 - [x] Confirm accepted S04 and documentation baseline (9b3ede3).
 - [x] Verify upstream native API field semantics and identity boundaries (Niko1221/Strata 03bb4f4; Speedy version still unknown).
-- [ ] Implement bounded opt-in collection and persistent native evidence using S04; no engine ownership or speculative request join.
-- [ ] Add focused tests, SQL review queries and isolated Speedy instructions.
+- [x] Implement bounded opt-in collection and persistent native evidence using S04; no engine ownership or speculative request join (schema v11, default off).
+- [x] Author focused tests, SQL review queries and isolated Speedy instructions; execution/CI not yet confirmed.
 - [ ] Verify exact review head Windows/Ubuntu CI and record limitations.
 - [ ] Owner live acceptance and separate merge approval; no later phase.

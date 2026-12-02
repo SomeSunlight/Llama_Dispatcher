@@ -57,6 +57,7 @@ SELECT r.*, s.session_id AS first_observer_session_id,
        s.observed_model AS model_at_scrape, s.observed_version AS version_at_scrape,
        s.engine_generation AS generation_at_scrape,
        NULL AS dispatcher_request_id, NULL AS client_id,
+       r.hit_rate AS expert_vram_hit_fraction, r.pcie_share AS routed_pcie_fraction,
        CASE WHEN r.prompt_read IS NOT NULL AND r.prompt_ms > 0
             THEN 1000.0*r.prompt_read/r.prompt_ms END AS prompt_read_tok_s,
        CASE WHEN r.reused IS NOT NULL AND r.prompt_total > 0

@@ -181,7 +181,7 @@ def read_db_metadata(path: Path) -> dict | None:
     require(version in (9, 10) and
             {"metrics_proxy_requests", "v_proxy_request_summary",
              "execution_runs", "serve_model_instances"}.issubset(names),
-            "Existing metrics DB does not have the expected v9/v10 schema/views.")
+            "Existing metrics DB does not have the expected provenance schema/views.")
     return {"schema_version": version, "proxy_table": True, "summary_view": True}
 
 

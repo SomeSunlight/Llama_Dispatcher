@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import re
@@ -17,6 +17,7 @@ INTERVAL = 60.0
 TIMEOUT = 5.0
 MAX_BYTES = 2 * 1024 * 1024
 MAX_HISTORY = 500
+MAX_DATABASE_BYTES = 512 * 1024 * 1024
 PATHS = ("/metrics?requests=all", "/v1/status")
 
 # Explicit numeric allowlists. No payloads, arbitrary labels, config, log text,
@@ -57,7 +58,7 @@ GPU = {"util": "percent", "mem_used": "bytes", "mem_total": "bytes",
 HARDWARE = {"cpu": "percent", "ram_used": "bytes", "ram_total": "bytes",
             **{"gpu_" + k: v for k, v in GPU.items()}}
 ENGINE = {"max_context": "tokens", "conversation_cache_mib": "MiB",
-          "conversation_cache_slots": "count"}
+          "conversation_cache_slots": "count", "expert_slots": "count", "vram_free_mib": "MiB"}
 STATUS = {"uptime_s": "s", "cache_max_tokens": "tokens"}
 INTEGER_UNITS = {"count", "tokens", "bytes", "generation", "lanes"}
 
@@ -90,7 +91,7 @@ def epoch(value):
 
 def iso(value):
     value = epoch(value)
-    return datetime.fromtimestamp(value, timezone.utc).isoformat() if value is not None else None
+    return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=value)).isoformat() if value is not None else None
 
 
 def utc_now():
@@ -131,6 +132,14 @@ def samples(payload, metrics):
         yield from group("totals", payload.get("totals"), TOTALS, "cumulative_native_reported", at)
         yield from group("live", payload.get("live"), LIVE, "periodic_native_state", at)
         yield from group("engine", payload.get("engine"), ENGINE, "periodic_native_state", at)
+        if isinstance(payload.get("engine"), dict):
+            warning = obj(payload.get("engine")).get("commit_warning")
+            # Upstream emits a warning string only on affected starts. Never store it.
+            yield "engine.commit_warning_present", (1 if isinstance(warning, str) and warning else None), "boolean", "periodic_native_state", at
+        slots = obj(payload.get("live")).get("slots")
+        if isinstance(slots, list) and len(slots) <= 256 and all(isinstance(s, dict) and isinstance(s.get("state"), str) for s in slots):
+            yield "live.slots_reported", len(slots), "count", "periodic_native_state", at
+            yield "live.slots_non_idle", sum(s["state"] != "idle" for s in slots), "count", "derived_native_state", at
         cache = payload.get("conversation_cache")
         yield from group("conversation_cache", cache, CACHE, "periodic_native_state", at)
         yield from group("conversation_cache", cache, CACHE_COUNTERS, "cumulative_native_reported", at)
@@ -157,6 +166,10 @@ def samples(payload, metrics):
         yield "status.loaded", int(loaded) if type(loaded) is bool else None, "boolean", "periodic_native_state", None
 
 
+class StorageLimit(Exception):
+    """No implicit deletion: stop collection when the database reaches its budget."""
+
+
 def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms):
     """Atomic scrape + new native requests + S04 metric samples. No speculative join."""
     metrics = path.startswith("/metrics")
@@ -178,6 +191,10 @@ def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms
     with closing(sqlite3.connect(db.db_path, timeout=2.0)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("BEGIN IMMEDIATE")
+        pages = conn.execute("PRAGMA page_count").fetchone()[0]
+        page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+        if pages * page_size >= MAX_DATABASE_BYTES:
+            raise StorageLimit
         sid = conn.execute("SELECT endpoint, backend_kind FROM backend_sessions WHERE session_id=?",
                            (session_id,)).fetchone()
         if sid != (endpoint, "strata"):
@@ -202,7 +219,7 @@ def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms
                     continue
                 finish = item.get("finish")
                 if not isinstance(finish, str) or finish not in (
-                    "stop", "length", "cancel", "error", "tool_calls", "timeout", "end_turn"
+                    "stop", "length", "cancel", "error", "tool_calls", "timeout", "end_turn", "disconnect"
                 ):
                     finish = None
                 fields = list(REQUEST_FIELDS)
@@ -266,15 +283,22 @@ class NativeCollector:
                             if not isinstance(value, dict):
                                 outcome = "invalid_json"
                             else:
-                                payload = value
                                 if path.startswith("/metrics"):
+                                    meaningful = (isinstance(value.get("requests"), list) or any(
+                                        isinstance(value.get(k), dict) for k in ("totals", "hardware", "live", "engine")))
                                     complete = (isinstance(value.get("requests"), list)
                                                 and epoch(obj(value.get("totals")).get("since")) is not None
                                                 and isinstance(value.get("hardware"), dict)
-                                                and isinstance(value.get("live"), dict))
+                                                and isinstance(value.get("live"), dict)
+                                                and isinstance(value.get("engine"), dict))
                                 else:
-                                    complete = value.get("service") == "strata" and epoch(value.get("started")) is not None
-                                outcome = "ok" if complete else "partial"
+                                    meaningful = value.get("service") == "strata"
+                                    complete = meaningful and epoch(value.get("started")) is not None
+                                if meaningful:
+                                    payload = value
+                                    outcome = "ok" if complete else "partial"
+                                else:
+                                    outcome = "invalid_schema"
         except (TimeoutError, httpx.TimeoutException):
             payload, outcome = {}, "timeout"
         except (ValueError, UnicodeError, RecursionError):
@@ -284,8 +308,19 @@ class NativeCollector:
         elapsed = (time.monotonic() - start) * 1000
         # DB writes off the inference event loop. No response data in errors/logs.
         try:
-            inserted = await asyncio.to_thread(record, self.db, self.session_id, self.endpoint,
-                                               path, payload, outcome, status, elapsed)
+            writer = asyncio.create_task(asyncio.to_thread(
+                record, self.db, self.session_id, self.endpoint, path, payload, outcome, status, elapsed))
+            try:
+                inserted = await asyncio.shield(writer)
+            except asyncio.CancelledError:
+                # Finish the already-started atomic write before closing the observation session.
+                try:
+                    await writer
+                except (sqlite3.Error, ValueError, OverflowError, OSError, StorageLimit):
+                    pass
+                raise
+        except StorageLimit:
+            return "storage_limit", 0
         except (sqlite3.Error, ValueError, OverflowError, OSError):
             return "storage_error", 0
         return outcome, inserted
@@ -294,6 +329,7 @@ class NativeCollector:
         """Sequential bounded scrapes; independent per-endpoint backoff; graceful stop."""
         due = {path: 0.0 for path in PATHS}
         failures = dict.fromkeys(PATHS, 0)
+        previous = dict.fromkeys(PATHS)
         async with httpx.AsyncClient(transport=self.transport, trust_env=False,
                                      follow_redirects=False, timeout=self.timeout) as client:
             while not stop.is_set():
@@ -304,10 +340,15 @@ class NativeCollector:
                     if now < due[path]:
                         continue
                     outcome, inserted = await self.poll(client, path)
-                    failures[path] = 0 if outcome == "ok" else min(failures[path] + 1, 5)
-                    due[path] = time.monotonic() + min(3600, self.interval * 2**failures[path])
                     if report:
                         report(path, outcome, inserted)
+                    elif outcome != previous[path] and (outcome != "ok" or previous[path] is not None):
+                        print(f"[STRATA] Native telemetry {path}: {outcome}")
+                    previous[path] = outcome
+                    if outcome == "storage_limit":
+                        return
+                    failures[path] = 0 if outcome in ("ok", "partial") else min(failures[path] + 1, 5)
+                    due[path] = time.monotonic() + min(3600, self.interval * 2**failures[path])
                 if stop.is_set():
                     break
                 try:

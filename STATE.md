@@ -25,3 +25,7 @@
 - No service stop, restart, install/download, new model, key rotation, new model process, overwrite of either SQLite database, legacy code replacement, automatic merge or private Windows configuration edit was done for this documentation checkpoint.
 - **Next chat:** read root `CONTEXT.md`, this `STATE.md`, top of `PLAN.md` and [S05 #13](https://github.com/SomeSunlight/Llama_Dispatcher/issues/13). Work on an isolated review branch using mock native endpoints and synthetic DB fixtures; prepare a separate owner-controlled live read-only telemetry test without replacing the productive Dispatcher. Retain the staged historical source and S04 review copy. No productive migration, S07 cut-over or external updater experiments.
 
+
+## S05 review candidate (not accepted)
+
+- Working branch `feature/13-strata-native-telemetry` starts at accepted main `9b3ede3`. S05 adds v11 native scrape/request identity and uses S04 metric samples; native requests remain separate from authenticated Dispatcher requests. See [S05 telemetry and isolated review](docs/S05-strata-telemetry.md). No Speedy version or live evidence verified yet. Tests/CI and owner acceptance remain open; no productive migration or merge.
