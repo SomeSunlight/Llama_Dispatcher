@@ -34,7 +34,8 @@ uv run --frozen python scripts/stage_legacy_instance.py `
 ```
 
 That is a **preview only**. Use absolute paths to the historical instance and
-an isolated review checkout with an existing `instances/` directory. The
+an isolated review checkout with an existing `instances/` directory (create
+that empty parent in the review checkout if Git did not track it). The
 preview checks source Git cleanliness, destination availability and SQLite
 integrity without creating a staged instance. Do not use the productive
 checkout as a staging target. Keep the source configuration stable and use

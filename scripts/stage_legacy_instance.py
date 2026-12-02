@@ -120,7 +120,7 @@ def stage(source: Path, checkout: Path, dest_name: str, *, apply: bool) -> Path:
     print("Historical instance:", source)
     print("New independent instance:", target)
     print("Historical metrics user_version:", version)
-    print("Source and current S03 Stage SQLite are NEVER changed.")
+    print("No source database rows or S03 Stage files are modified; SQLite may use WAL bookkeeping.")
     if not apply:
         print("[PREVIEW] Nothing copied. Use --apply to stage the new instance.")
         return target

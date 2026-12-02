@@ -89,6 +89,24 @@ class StageInstanceTests(unittest.TestCase):
                 db.execute("SELECT client_id FROM metrics_proxy_requests").fetchone()[0],
                 "old-identity",
             )
+        # Committed runtime data must not be cloned with configuration.
+        subprocess.run(["git", "-C", str(self.source), "add", "-f", "data/metrics.db"],
+                       check=True)
+        subprocess.run([
+            "git", "-C", str(self.source),
+            "-c", "user.name=CI Test", "-c", "user.email=test@example.invalid",
+            "commit", "--quiet", "-m", "Synthetic prohibited tracked data",
+        ], check=True)
+        with self.assertRaisesRegex(ValueError, "Tracked runtime data"):
+            stage(self.source, self.destination, "tracked-data", apply=False)
+        self.assertFalse((self.destination / "instances" / "tracked-data").exists())
+        subprocess.run(["git", "-C", str(self.source), "rm", "--cached", "data/metrics.db"],
+                       check=True, capture_output=True)
+        subprocess.run([
+            "git", "-C", str(self.source),
+            "-c", "user.name=CI Test", "-c", "user.email=test@example.invalid",
+            "commit", "--quiet", "-m", "Stop tracking synthetic runtime data",
+        ], check=True)
         # Dirty versioned configuration must never be silently ignored.
         self.source.joinpath("ensembles", "3090.yaml").write_text("models: [dirty]\\n")
         with self.assertRaisesRegex(ValueError, "uncommitted"):
