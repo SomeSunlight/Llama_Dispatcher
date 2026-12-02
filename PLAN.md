@@ -27,7 +27,7 @@
 
 - [x] Inspect accepted main and historical PR comparison; preserve old PR head `7c66f7116892a6f574197213c65a7acea4d3c566` on `recovery/pr-32-pre-rebuild-7c66f71`.
 - [x] Rebuild on accepted main `62b88c5`, retaining only offline staging utility, focused tests, operator guide and this recovery checkpoint; no S03 changes. Windows/Ubuntu CI and owner preview remain separate gates.
-- [ ] Verify exact-head Windows/Ubuntu CI and prepare read-only owner preview.
+- [x] Verify staging candidate `c48863b` on [Windows and Ubuntu CI](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/46884139528): 108 tests discovered per OS, all six staging tests passed, Windows one unrelated skip, Ubuntu ContextCanon drift check passed. Owner preview prepared in `docs/legacy-instance-staging.md`. Recheck the exact final head at the merge gate.
 - [ ] Owner review/approval and separately authorized merge; owner alone decides whether to stage the instance.
 - [ ] Close accepted baseline before S04 (#12).
 
