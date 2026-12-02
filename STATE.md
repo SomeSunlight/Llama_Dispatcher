@@ -27,4 +27,4 @@
 
 [PR #38](https://github.com/SomeSunlight/Llama_Dispatcher/pull/38) on the isolated `s04-engine-neutral-provenance` branch implements the v10 schema, managed/attached evidence, migration checks and offline copy-only owner procedure in [docs/S04-provenance.md](docs/S04-provenance.md). See active PLAN for verification state. No production database was opened or migrated; the accepted baseline above remains unchanged.
 
-Initial review head `b1a0057` passed Windows and Ubuntu CI; check the exact current PR head before owner acceptance. The practical Speedy test remains open.
+Final implementation head `b8ba94c` passed [Windows and Ubuntu CI](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/46910398407): 113 tests discovered on each platform (one pre-existing Windows platform skip), including S04 synthetic migration, rollback, interruption and mock HTTP-to-real-SQLite tests. This subsequent documentation-only checkpoint records the result; check exact current PR-head CI before owner acceptance. The practical Speedy test remains open.
