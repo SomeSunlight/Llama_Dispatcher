@@ -1,6 +1,9 @@
 # S04 — engine-neutral provenance (#12)
 
-Review only. Schema v10 extends the established v8/v9 histories without
+Accepted in PR #38 (`ee81597`, 2026-12-02); the owner verified the offline copy
+migration on Speedy and inspected historical results and new empty tables in
+DataGrip. This is not a productive migration or live telemetry acceptance.
+Schema v10 extends the established v8/v9 histories without
 backfilling engine identity, process ownership, session IDs or configuration.
 The new tables have no historical rows. All original tables and columns
 remain; the old views remain available. Earlier pre-v8 compatibility
@@ -61,7 +64,7 @@ cut-over gate. The old executable is not a safe writer of a v10 database
 (it can reset user_version to 9); rollback uses the untouched pre-migration
 copy, never a downgrade in place.
 
-## Practical owner gate — no engines or keys
+## Repeatable offline migration review — no engines or keys
 
 From the existing separate review checkout, with the staged historical instance
 offline and unchanged:
@@ -69,8 +72,8 @@ offline and unchanged:
 ```powershell
 Set-Location 'C:\Services\AI\Llama_Dispatcher-Test'
 git fetch origin
-git switch s04-engine-neutral-provenance
-git pull --ff-only
+git switch main
+git pull --ff-only origin main
 uv sync --frozen
 $source = Join-Path (Get-Location) 'instances\Speedy_Win\data\metrics.db'
 $copy = Join-Path (Get-Location) 'instances\Speedy_Win\data\metrics.s04-review.db'

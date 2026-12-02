@@ -525,6 +525,17 @@ configuration. An Engine `bin_dir` that was overridden by Dispatcher `--bin-dir`
 does not appear as if it produced the measurement. The full effective command remains available
 in `cli_command`.
 
+### Engine-neutral provenance (S04)
+
+Schema v10 is additive for historical v8/v9 databases. The `v_engine_runs`,
+`v_engine_sessions`, `v_engine_requests`, `v_engine_model_config`,
+`v_engine_configuration`, `v_engine_lifecycle` and `v_engine_inference_metrics`
+views complement the legacy views. Attached sessions represent Dispatcher
+observations, not ownership or proof of native process lifetime. Unknown
+historical facts stay NULL. Native metric collection is the separate S05 gate.
+See [S04 provenance and migration](docs/S04-provenance.md) before opening any
+existing database with the new writer; use an untouched backup for rollback.
+
 ### Timestamps
 
 All timestamps are timezone-aware: `YYYY-MM-DD HH:MM:SS+HH:MM` (local time with UTC offset). Sortable, directly readable in DB viewers.
