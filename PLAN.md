@@ -1,6 +1,37 @@
+## Active continuation — original S04–S10 plan, 2026-12-02 ([#34](https://github.com/SomeSunlight/Llama_Dispatcher/issues/34))
+
+**Decision:** Finish the original [multi-engine architecture epic #8](https://github.com/SomeSunlight/Llama_Dispatcher/issues/8) in its accepted gates, rather than replacing it with a new plan. Current `main` already contains S03 multi-client/dual-role [PR #30](https://github.com/SomeSunlight/Llama_Dispatcher/pull/30) (squash-merged 2026-11-07); matching AIW native-host [PR #45](https://github.com/SomeSunlight/ai-workstation/pull/45) and later security [PR #54](https://github.com/SomeSunlight/ai-workstation/pull/54) are merged. The owner reports both Windows working checkouts are clean `main` and uses the existing Strata + Dispatcher + Goose stack regularly; this documentation change did **not** inspect the host's running process revision. Previous sections below are **historical review checkpoints**, not still-open merge requests.
+
+### Current boundaries and non-negotiable invariants
+
+- **Accepted and useful:** one externally managed native Strata on Speedy; AIW/Process Compose owns the OS process; Dispatcher attaches without starting/killing Strata; Caddy HTTPS + three separate S02 client identities; `sparringpartner` and `agent` aliases on the same native model, with policy `default` applying distinct request defaults; S03 proxy requests have SQLite evidence.
+- **Still provisional:** S03's private `-RoleAliasesFile` is the current *editable* role source; `strata-attach.json` is **generated** by the launcher at start and must not be hand-edited. This is not the historical `Speedy_Win` engine/profile/ensemble hierarchy and does not provide full launch/config/run provenance. The old `3090.yaml` has four aliases, two pointing to different Gemma/llama.cpp profiles. Never silently map all to the one current Strata/Qwen model.
+- **Single owner per concern:** versioned Dispatcher instance owns models/profiles/ensembles, per-role request policy and their precedence; S07 compiles this declarative intent into a deterministic, *secret-free* LaunchPlan; AIW applies process/lifecycle decisions only; Strata owns native packaging/calibration/executable interpretation. The S03 private role JSON should ultimately be generated/read-only compatibility output, **not a second independent policy source**.
+- **Measurability:** keep per-client request → alias → declared/resolved defaults → client overrides → effective outgoing HTTP parameters → engine-observed parameters separate. For an attached engine, unknown start time, physical engine interpretation and unavailable `run_id` remain explicitly **unknown/NULL**, not fabricated.
+- Preserve existing private keys, Caddy fallback, pinned runtime executables, old `Speedy_Win` and S03 Stage SQLite, stable machine GUID and recovery path. No automatic install, model download, background migration, re-calibration, second inference server or merge while preparing this plan.
+
+### Finish the original gates, in sequence (independently reviewed)
+
+- [x] **S01–S03 accepted baseline:** backend abstraction, S02 client policy, Strata attach and dual aliases; accepted PR #30 and AIW #45. The working S03 bridge remains the rollback.
+- [ ] **Preparation [#35](https://github.com/SomeSunlight/Llama_Dispatcher/issues/35), existing Draft [PR #32](https://github.com/SomeSunlight/Llama_Dispatcher/pull/32):** first rebuild the offline `Speedy_Win` instance staging changes cleanly on `main`. PR #32 currently diverges after PR #30's squash merge (21 commits ahead, one behind; unrelated S03 changes; `mergeable_state=dirty`). Keep it Draft and do **not** merge as-is. Stage only after owner dry-run and explicit permission, preserving independent Git history + SQLite consistent snapshot; no merging old DB with `Speedy_S03_Stage` and no old `serve --ensemble` launch.
+- [ ] **S04 [#12](https://github.com/SomeSunlight/Llama_Dispatcher/issues/12):** additive engine-neutral lifecycle/provenance schema and stable joins for declared vs generated vs forwarded vs observed configuration. Preserve existing rows, record unknown engine facts honestly; simple DataGrip-readable views.
+- [ ] **S05 [#13](https://github.com/SomeSunlight/Llama_Dispatcher/issues/13):** collect Strata-native `/metrics`, `/status` and compatible diagnostics with bounded polling/dedup and explicit source-time/correlation uncertainty. Do not expose native control endpoints or persist prompts/secrets.
+- [ ] **S06 [#14](https://github.com/SomeSunlight/Llama_Dispatcher/issues/14):** consistent SQLite backups and optional Git snapshot publication, with restoration tests and ID-safe, optional **additive** reconciliation of historical `Speedy_Win` vs S03 Stage data after S04 schema acceptance. Never copy a raw live DB over the existing one.
+- [ ] **S07 [#15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15):** engine-aware compile-only `LaunchPlan v1` from versioned instance model/engine/profile/ensemble plus host-local roots. Retain one canonical editable home for every parameter, deterministic precedence, visible resolved preview/diff with file/version/hash references; preserve unknown Strata-native keys or reject incompatible options without pretending llama.cpp flags are equivalent. No start/stop/download, no internal supervisor. The current role bridge becomes generated output, not editable policy duplication.
+- [ ] **S08 [#16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16):** after S04–S07, owner-controlled cut-over from current S03 Stage to the selected versioned ensemble via the *single* AIW supervisor. Preview plan and snapshot first, keep original Strata and fallback, authenticate three clients, verify Goose + both WebUIs, no concurrent second llama.cpp; correct engine/process receipts and request/parameter history. **Set `sparringpartner.reasoning_effort: medium` during this cut-over**, leaving agent's focused non-thinking policy intact. Observe actual Strata behavior and recorded effective outgoing value; `default` policy permits explicit client overrides.
+- [ ] **S09 [#17](https://github.com/SomeSunlight/Llama_Dispatcher/issues/17):** opt-in native Strata calibration/config observation and external-manager handoff. Strata alone owns native setup and calibration; no implicit file manipulation.
+- [ ] **S10 [#18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18):** heterogeneous attached engines and aliases, with resource/admission checks and explicit errors; no hidden second model or duplicate OS supervisor.
+- [ ] **Then, separately deferred:** independent approval-gated Strata [version/model updater (AIW #87)](https://github.com/SomeSunlight/ai-workstation/issues/87), followed by the isolated [Swift 1.5 GGUF versus compact PEFT-LoRA investigation (AIW #88)](https://github.com/SomeSunlight/ai-workstation/issues/88). Neither is a prerequisite to the working cut-over; no speed/quality guarantee is inferred from practitioner reports.
+
+### Next session / review gate
+
+**First step:** inspect and isolate [PR #32](https://github.com/SomeSunlight/Llama_Dispatcher/pull/32) against accepted `main` as [#35](https://github.com/SomeSunlight/Llama_Dispatcher/issues/35); keep only its staging utility/tests/runbook in a clean main-based Draft PR. Review CI on Windows and Ubuntu; owner explicitly approves before squash merge, then performs its read-only staging preview and decides whether to apply. Follow with S04 [#12](https://github.com/SomeSunlight/Llama_Dispatcher/issues/12). No live Speedy changes during PR clean-up. Refer to root [STATE.md](STATE.md) for the concise current facts, and to historical sections below for prior context.
+
+---
+
 ## S03 role-routing integration checkpoint — live use, 2026-11-07
 
-**Current merge candidate:** [PR #30](https://github.com/SomeSunlight/Llama_Dispatcher/pull/30), with matching [AI Workstation PR #45](https://github.com/SomeSunlight/ai-workstation/pull/45). Both have passed exact-head Windows/Ubuntu CI before this checkpoint and are now being prepared for separate owner-reviewed squash merges to `main`. Earlier pending-S03 or pending-first-Strata-smoke notes below are historical.
+**Historical November 7 review candidate (subsequently accepted):** PR #30 and matching AIW PR #45 were subsequently squash-merged into `main`. Their exact-head review CI and live test evidence below remain a historical record; the active continuation is above.
 
 **Operator-verified real usage:**
 - Native Strata remains one externally owned backend. Attached Dispatcher advertises `sparringpartner` and `agent` as independent public model aliases targeting the same physical model. The authenticated Caddy HTTPS path and independent S02 identities work from native Windows Open WebUI and remote WSL Open WebUI/Goose.
@@ -13,7 +44,7 @@
 
 ## Review gate — resilient owned-directory cleanup (#28 / PR #29)
 
-**Status:** Implementation, accepted ContextCanon updates and owner Windows regression tests complete; final squash merge remains the owner's decision.
+**Historical review (subsequently merged):** PR #29 was squash-merged into `main` on 2026-11-03; the checklist below is the pre-merge record.
 
 Purpose: apply the shared [Development Workflow filesystem-cleanup contract](https://github.com/SomeSunlight/context-canon/blob/main/nodes/library/development-workflow/docs/filesystem-cleanup.md) to isolated S02/S03 test fixtures. Do not change inference-engine/process ownership, Strata, Caddy, SQLite or production gateway operation.
 
@@ -22,7 +53,7 @@ Purpose: apply the shared [Development Workflow filesystem-cleanup contract](htt
 - [x] Add offline Python and Windows PowerShell regressions; owner ran and passed the isolated tests locally on Windows.
 - [x] Accept GitHub Parent `0.1.9-draft` with inherited Development Workflow `0.3.8-draft`, regenerate/verify the root and local Child ContextCanon packages; no hand-written pins.
 - [x] Confirm exact-head Ubuntu/native Windows CI for code plus ContextCanon acceptance ([run #41675465667](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/41675465667)).
-- [ ] Owner reviews and squash-merges [PR #29](https://github.com/SomeSunlight/Llama_Dispatcher/pull/29); [Issue #28](https://github.com/SomeSunlight/Llama_Dispatcher/issues/28) closes only after merge.
+- [x] Owner squash-merged [PR #29](https://github.com/SomeSunlight/Llama_Dispatcher/pull/29) on 2026-11-03; this historical review gate is complete.
 
 ---
 
