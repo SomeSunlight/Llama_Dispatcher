@@ -1,11 +1,152 @@
-# S05 — native Strata telemetry (#13)
+# S05 — engine-neutral telemetry foundation, first Strata adapter (#13)
 
 Review candidate, not live acceptance. S04 accepted at ee81597, documentary
 closure 9b3ede3. No productive database is opened by the review command.
 No engine, Dispatcher listener, Caddy change, calibration, Prometheus or
 Grafana service is started. No automatic merge.
 
-## Source contract and evidence
+## Refined target and acceptance (owner direction, 2026-12-03)
+
+**This section specifies the next revision, not already implemented behavior.**
+The existing implementation and historical review commands below describe the
+v11 candidate. Keep the successful parts; revise only what adds durable value.
+The goal is a trustworthy telemetry foundation for real Hermes workflows, not
+a Strata tuning project or a universal monitoring platform.
+
+### Evidence and design principles
+
+- Owner's isolated Speedy review of Strata 0.1.44.1: schema v11 and samples
+  available, 152 history records received but all unidentified; upstream tag
+  [v0.1.44.1](https://github.com/Niko1221/Strata/blob/v0.1.44.1/serve/server.py#L4448-L4465)
+  confirms absent history IDs. After a separate owner-controlled update,
+  12 native requests were returned and stored; duplicate-identity query
+  returned no rows. The native dump reports engine 0.1.72, model
+  qwen3.8-flash-next-iq3_s, context 131072, INT8 KV, kv_resident 32768,
+  7247/24576 expert slots, 17408 MiB conversation-cache budget, RTX 3090
+  24 GiB and about 128 GiB system RAM. This is a snapshot, not a capacity
+  qualification. The dump reports three parked conversations and zero restores.
+  Request and cumulative token counts agree for that observed history.
+  No proven per-request proxy/native join, integrated runtime acceptance or
+  restart-dedup experiment with IDs yet. Server release and engine build are
+  separate identities; v0.2.24 is the upstream reference examined, not
+  independently confirmed as the installed server release by this dump.
+- Performance measurements without load and configuration context are
+  incomplete. Never equate open HTTP calls, queued requests, occupied slots,
+  active decoding slots and configured concurrency.
+- Dispatcher owns a small engine-neutral information model. Engines supply
+  adapter-specific evidence; do not require other engines to emulate Strata.
+- Prefer measurements independently obtained at the Dispatcher boundary when
+  reliable and inexpensive. Do not estimate hidden engine measurements.
+- Optimize for simple, maintainable, deterministic code and proportional
+  tests. Real Hermes project work (tools, CLI, MCP and web access) is the
+  owner's priority for the coming months; no sustained benchmark campaign.
+
+### Minimal information contract (required)
+
+| Scope | Common core, if observable | Native extensions / limits |
+| --- | --- | --- |
+| Dispatcher request | Authenticated client, requested alias/target, outcome, UTC interval and monotonic duration, observable first content/token timing with existing definition, usage token counts and their source, overlapping routed calls per target | Reuse S04 and existing proxy instrumentation; add only missing reliable facts. A proxy overlap does not prove engine concurrency; bypass traffic is invisible. No tokenizer guesses. |
+| Native completed request | Backend/source identity, server epoch and native ID, reported interval or start/duration with precision, model/generation where actually attributable, input/output counts, reported timings and prompt reuse/read where defined | Engine-specific values including expert/cache fractions, MTP draft counts, projection and reasoning recovery counters can live in bounded typed JSON. Do not invent shared IDs or assign an observed configuration to old ring records. |
+| Periodic state | Requested/effective concurrency, active/in-flight and queue counts with distinct definitions, context capacity per slot, basic CPU/RAM/GPU/VRAM, source time/observer time | Prefill/decode slot counts only with a complete native report; cache occupancy/parking, disk/PCIe sensors where straightforward and defined. Distinguish sampled observations from request-wide measurements. |
+| Observed configuration | Backend/model/build identity, context per slot, effective slots, KV type/residency where supplied; configuration revision and observation time | Bounded native settings for expert allocation, drafting, prefill and conversation-cache settings; hardware inventory only stable useful identifiers/capacities. No arbitrary paths, notes or secrets. Store a new revision only on actual normalized change. |
+
+Use existing S04 tables and views where suitable; keep the relational core
+queryable and preserve the v11 review evidence and existing public views.
+Prefer a small versioned allowlisted JSON extension (adapter kind and schema
+version, attached to the appropriate request/scrape/configuration record)
+over proliferating engine-specific relational columns. Do not store raw API
+payloads; bound size, nesting and values, preserve zero vs missing vs invalid,
+validate types and units. A second synthetic adapter-shaped fixture is enough
+to show that the storage contract is not Strata-specific; no real second
+adapter or elaborate plugin framework is required. Add an additive migration
+if necessary, including safe continuation of an existing marked v11 review
+DB, or a documented isolated new-review route retaining the old DB unchanged.
+No production or historical DB migration.
+
+Capture requested and forwarded role/sampling overrides only as safe
+allowlisted scalar metadata when useful; test the existing forwarding rules
+with synthetic HTTP requests. Actual engine-effective per-request settings
+are unknown unless explicitly reported; no API monitor, prompts, messages,
+tool arguments/results, response text, credentials or free-form payloads.
+No changes to routing semantics just to obtain metrics.
+
+### Native coverage: select, do not exhaust
+
+Probe authenticated GET /v1/telemetry once (and /v1/status as needed) against
+the installed server; compare with the existing /metrics contract.
+[Upstream v0.2.24 field contract](https://github.com/Niko1221/Strata/blob/v0.2.24/docs/TERMINAL_TELEMETRY_FIELDS.md)
+describes slots, admission and rate semantics. Prefer the least complex
+verified source for each needed fact; avoid duplicate polling/storage or
+double-counting. A missing endpoint or field is not an acceptance failure
+if represented honestly. Preserve existing bounded deadlines, backoff,
+atomic storage, history deduplication and database budget.
+
+Priority native additions, when straightforward: projection (boolean),
+reasoning_recoveries (count), reasoning_repeat_coverage (fraction);
+conversation_cache.bytes (bytes), refused_total (count), effective KV and
+expert allocation, drafting and cache settings; useful slot counts.
+Keep nonessential per-slot traces, free-form reasons, detailed hardware
+topology, high-resolution history, and duplicate live rates out of scope.
+Optional fields such as disk rates and cache event timestamps may be added
+only after checking units/scope and with minimal effort.
+
+Expert hit_rate = hits/lookups; pcie_share = offloaded/(lookups+offloaded).
+The latter may also include work on another GPU. They are not complements
+or bus utilization. A derived local-hit share (1-pcie_share)*hit_rate is
+approximate because the source fractions are rounded; only expose if useful
+and both inputs are known. Do not make it a gate.
+
+### Practical review: a short experiment, not a benchmark campaign
+
+Use Hermes in the existing NemoClaw/OpenShell environment and the two
+Dispatcher aliases (sparringpartner/agent) of the same physical model.
+The user wants at least 64 Ki total context tokens per agent, including
+generation headroom. Verify context per slot rather than assume llama.cpp's
+total-context semantics. Review [Strata batching behavior](https://github.com/Niko1221/Strata/blob/v0.2.24/docs/BATCHING.md):
+slots can reduce expert-cache VRAM; KV streaming also consumes pinned RAM,
+and MTP can differ between solo and batch paths. No claim that two slots
+fit or improve throughput until observed on Speedy.
+
+1. At the existing parallel=1 baseline, alternate a small synthetic or
+   non-sensitive discussion/task through sparringpartner (thinking) and agent
+   (non-thinking). Check effective alias forwarding with a synthetic fixture,
+   observable reuse across turns, and basic usability. A thinking-mode or
+   role change can alter the rendered prefix: no assumption that it matches.
+2. Verify native and Dispatcher evidence independently: DB integrity,
+   no duplicate identities across collector restart with existing IDs,
+   monotonic request intervals and source/unknown semantics. Run one
+   isolated integrated Dispatcher attachment with a distinct listener and
+   database only if safe; never start a second inference engine.
+3. If the owner chooses and safe memory/rollback checks pass, change only
+   parallel to 2 (and context if necessary, explicitly recorded, minimum
+   65536 tokens per conversation); use the established external service
+   management mechanism, not upstream launch scripts. No automatic changes
+   by collector/Dispatcher. Check requested vs effective slots, RAM/VRAM
+   headroom and model health; run a short one-active-request control, one
+   alternating pair and one genuinely overlapping pair, preferably same
+   prompts/settings/cache conditions as baseline. Record TTFT/duration,
+   token usage, overlap/queue/slot evidence and approximate aggregate
+   output tokens per common wall-clock interval, not sum of per-request
+   rates. Context/settings/cache differences must be noted; no benchmark
+   speed target or required speedup. Stop on instability, memory pressure,
+   fallback to fewer slots or unacceptable responsiveness; restore parallel=1.
+   If not safe or not wanted, record the reason and accept parallel=1.
+4. Return to real Hermes work. Parallel=2 is a useful option, not a mandatory
+   production configuration or S05 merge blocker. No requirement to prove
+   a cache-hit rate or performance improvement. No 3/4-slot sweep.
+
+Required acceptance: small contract and backward-compatible storage,
+bounded/secure collection, focused automated regressions (including missing
+values, epoch reset, dedup, JSON safety and role forwarding), an isolated
+integrated attachment, short baseline owner review and documented disposition
+of the optional two-slot trial. Exact-head Windows/Ubuntu CI and explicit
+owner approval before merge. Extensive benchmarks, independent OS/NVML
+collector, comprehensive field capture, high-rate sampling, tuning (including
+batch-MTP), real additional engine adapters and visualizations are deferred.
+Do not expand S05 merely because upstream offers another field. S06-S10 remain
+separate.
+
+## Existing v11 source contract and evidence (historical implementation)
 
 Source inspection (not an experiment on Speedy): upstream Niko1221/Strata
 [server.py, commit 03bb4f4](https://github.com/Niko1221/Strata/blob/03bb4f48bad58361bd44a3a5b360fa20ab0de6a8/terminal/serve/server.py#L5540-L5604),
@@ -13,7 +154,7 @@ Source inspection (not an experiment on Speedy): upstream Niko1221/Strata
 [HTTP routes](https://github.com/Niko1221/Strata/blob/03bb4f48bad58361bd44a3a5b360fa20ab0de6a8/terminal/serve/server.py#L7741-L7770),
 [hardware sampler](https://github.com/Niko1221/Strata/blob/03bb4f48bad58361bd44a3a5b360fa20ab0de6a8/terminal/serve/telemetry.py#L1784-L1878)
 and [conversation cache](https://github.com/Niko1221/Strata/blob/03bb4f48bad58361bd44a3a5b360fa20ab0de6a8/terminal/serve/server_parts/engines.py#L402-L414).
-The actual installed Speedy version and its returned field coverage are unknown.
+This was the pre-review source contract; owner live evidence and revised scope are recorded above.
 
 - Authenticated JSON GET /metrics?requests=all: current source retains up to 500
   completed/settled records (12 by default), newest first. Native record id is
@@ -70,7 +211,7 @@ The actual installed Speedy version and its returned field coverage are unknown.
   prompts and answers and is never queried. No /props, log or configuration
   payload capture. Only fixed allowlisted scalar data is persisted.
 
-## Storage and operation
+## Existing v11 storage and operation
 
 Additive schema v11: backend_native_scrapes, backend_native_requests and
 nullable native_scrape_id on S04 backend_metric_samples. No history
@@ -104,7 +245,7 @@ records: upstream uses separate UUID generation for [native history](https://git
 but route origin remains unknown. S04 dispatcher requests keep their
 authenticated client ID independently.
 
-## Speedy review — PowerShell, existing Strata running
+## Existing v11 Speedy review — PowerShell, existing Strata running
 
 From the separate review checkout; no need to stop anything or touch S04 data.
 
@@ -137,7 +278,7 @@ Do not print the variable; if the old key is no longer valid use the current
 native key via Read-Host.
 Native endpoint defaults to http://127.0.0.1:8080 (override --endpoint only
 for another actual loopback port). No other HTTP calls than the two GETs.
-While it runs, use your existing productive Goose or Open WebUI normally;
+While it runs, use your existing productive Hermes sessions normally;
 if desired use the existing direct Strata route too. The review script does
 not generate any inference. It creates exclusively:
 instances/S05_Speedy/data/metrics.s05-review.db (ignored instance tree).
@@ -208,9 +349,8 @@ ORDER BY request_id DESC LIMIT 20;
 Inspect scrape failures, missing fields and ring coverage, not just row totals.
 Send the sanitized console summary, schema/integrity results, observed native
 version and counts of known/unknown fields. No need for engine restart,
-Goose reconfiguration, original data or secret. Actual native version, real
-field semantics on Speedy, inference impact and end-to-end client correlation
-remain acceptance questions. Synthetic unit tests are not native experiments.
+client reconfiguration, original data or secret. See the refined acceptance
+above for the remaining verification; no invented end-to-end correlation. Synthetic unit tests are not native experiments.
 
 ## Automated evidence
 
