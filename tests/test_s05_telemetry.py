@@ -311,12 +311,14 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_v11_upgrade_keeps_existing_requests(self):
-        path = self.root / "v11.db"
+        path = review_path(self.root, "S05_V11", False)
         with closing(sqlite3.connect(path)) as c, c:
             for name in ("init_db.sql", "provenance_schema.sql", "native_telemetry_schema.sql"):
                 c.executescript((ROOT / "src" / name).read_text(encoding="utf-8"))
             c.execute("ALTER TABLE backend_metric_samples ADD COLUMN native_scrape_id INTEGER")
             c.execute("PRAGMA user_version=11")
+            c.execute("CREATE TABLE s05_review_identity (name TEXT PRIMARY KEY)")
+            c.execute("INSERT INTO s05_review_identity VALUES (\'S05_V11\')")
             c.execute("INSERT INTO backend_sessions (session_id,machine_id,backend_kind,ownership,"
                       "dispatcher_platform,recorded_at,endpoint) VALUES ('old','m','strata','attached','p','t',?)",
                       (ENDPOINT,))
@@ -324,7 +326,9 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
                       " VALUES ('old','t',?,'ok',1)", (METRICS,))
             c.execute("INSERT INTO backend_native_requests (endpoint,server_epoch,native_request_id,first_scrape_id,"
                       "output_tokens) VALUES (?,1796200000,'abcdef012345',1,5)", (ENDPOINT,))
+        self.assertEqual(review_path(self.root, "S05_V11", True), path)
         db = MetricsDatabase(path, ROOT / "src" / "init_db.sql")
+        self.assertEqual(review_path(self.root, "S05_V11", True), path)
         db.register_attachment("new", "strata", ENDPOINT)
         self.assertEqual(record(db, "new", ENDPOINT, METRICS, metrics([row()]), "ok", 200, 1), 0)
         with closing(sqlite3.connect(path)) as c:

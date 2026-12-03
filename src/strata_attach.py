@@ -244,6 +244,7 @@ class StrataBackend:
         client_model = body.get("model")
         client_id = getattr(request.state, "client_id", None)
         start = time.monotonic()
+        interval_start = time.perf_counter()
         request_started_at = datetime.now(timezone.utc).isoformat()
         from database_manager import _now_local
         received_at = _now_local()
@@ -262,6 +263,7 @@ class StrataBackend:
                 return
             audited = True
             finished = time.monotonic()
+            interval_finish = time.perf_counter()
             finished_at = datetime.now(timezone.utc).isoformat()
             # Attached does not claim a Dispatcher-launched execution_run.
             try:
@@ -298,7 +300,7 @@ class StrataBackend:
                     upstream_status_code=upstream_status,
                     outcome=outcome,
                     request_started_at=request_started_at, request_finished_at=finished_at,
-                    request_started_monotonic=start, request_finished_monotonic=finished,
+                    request_started_monotonic=interval_start, request_finished_monotonic=interval_finish,
                 )
             except Exception:
                 # Do not echo exceptions potentially containing private response data.

@@ -51,7 +51,8 @@ AND r.native_request_id=t.native_request_id;
 CREATE INDEX IF NOT EXISTS idx_backend_request_interval
 ON backend_request_provenance(session_id,request_started_monotonic,request_finished_monotonic);
 CREATE VIEW IF NOT EXISTS v_dispatcher_request_intervals AS
-SELECT p.id AS request_id, q.session_id, p.target_model, p.client_model, p.client_id,
+SELECT p.id AS request_id, q.session_id, b.machine_id, b.backend_kind, b.endpoint AS engine_endpoint,
+       p.target_model, p.client_model, p.client_id,
        q.request_started_at, q.request_finished_at,
        q.request_started_monotonic, q.request_finished_monotonic,
        CASE WHEN q.request_finished_monotonic >= q.request_started_monotonic
@@ -66,7 +67,8 @@ SELECT p.id AS request_id, q.session_id, p.target_model, p.client_model, p.clien
             AND other.request_finished_monotonic>q.request_started_monotonic
        ) END AS overlapping_recorded_requests,
        p.prompt_tokens,p.completion_tokens,p.ttft,p.duration,q.outcome
-FROM backend_request_provenance q JOIN metrics_proxy_requests p ON p.id=q.request_id;
+FROM backend_request_provenance q JOIN metrics_proxy_requests p ON p.id=q.request_id
+JOIN backend_sessions b ON b.session_id=q.session_id;
 
 -- Adjacent observed counter values, not an instantaneous rate or sum of per-request rates.
 CREATE VIEW IF NOT EXISTS v_backend_output_intervals AS
@@ -86,3 +88,16 @@ WITH observations AS (
 SELECT *, CASE WHEN interval_s>0 AND output_counter>=previous_counter
                THEN (output_counter-previous_counter)/interval_s END AS aggregate_output_tok_s
 FROM intervals;
+
+-- Generic native facts, with an adapter extension instead of new engine-specific columns.
+-- No client association or historical config attribution is implied.
+CREATE VIEW IF NOT EXISTS v_backend_native_request_core AS
+SELECT r.id AS observation_id,b.machine_id,b.backend_kind,r.endpoint,r.server_epoch,
+       r.native_request_id,r.started_at,r.duration_s,r.first_engine_token_s,r.finish,
+       r.prompt_tokens,r.prompt_total,r.prompt_read,r.reused,r.output_tokens,r.engine_generated,
+       r.prompt_ms,r.decode_ms,r.decode_tok_s,r.engine_generation,
+       r.native_extension_json,r.first_scrape_id,s.collected_at AS first_collected_at,
+       s.endpoint_path AS source
+FROM backend_native_requests r
+JOIN backend_native_scrapes s ON s.id=r.first_scrape_id
+JOIN backend_sessions b ON b.session_id=s.session_id;

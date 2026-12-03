@@ -387,9 +387,9 @@ def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms
                     "stop", "length", "cancel", "error", "tool_calls", "timeout", "end_turn", "disconnect"
                 ):
                     finish = None
-                fields = list(REQUEST_FIELDS)
-                columns = ",".join(fields)
-                values = [number(item.get(k), REQUEST_FIELDS[k]) for k in fields]
+                request_keys = list(REQUEST_FIELDS)
+                columns = ",".join(request_keys)
+                values = [number(item.get(k), REQUEST_FIELDS[k]) for k in request_keys]
                 args = (endpoint, server_epoch, rid, scrape_id, iso(item.get("time")),
                         number(item.get("gen"), "count"), finish, *values,
                         encode(extension("strata", item, REQUEST_EXTENSION)))

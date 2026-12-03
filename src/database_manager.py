@@ -73,7 +73,8 @@ class MetricsDatabase:
                             "v_engine_configuration", "v_engine_runs", "v_engine_inference_metrics",
                             "backend_native_scrapes", "backend_native_requests",
                             "v_backend_native_requests", "v_backend_native_samples", "v_backend_native_scrapes",
-                            "backend_native_activity", "v_backend_native_lifecycle", "v_dispatcher_request_intervals"}
+                            "backend_native_activity", "v_backend_native_lifecycle", "v_dispatcher_request_intervals",
+                            "v_backend_output_intervals", "v_backend_native_request_core"}
                 objects = {r[0] for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
                 )}

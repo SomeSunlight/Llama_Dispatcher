@@ -343,7 +343,8 @@ class HttpContracts(unittest.IsolatedAsyncioTestCase):
                 intervals = conn.execute("SELECT observed_interval_s,overlapping_recorded_requests "
                                          "FROM v_dispatcher_request_intervals ORDER BY request_id").fetchall()
                 self.assertEqual(len(intervals), 2)
-                self.assertTrue(all(duration >= 0 and overlap == 0 for duration, overlap in intervals))
+                self.assertTrue(all(duration >= 0 and overlap == (0 if duration > 0 else None)
+                                    for duration, overlap in intervals))
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM execution_runs").fetchone()[0], 0)
                 self.assertEqual(conn.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
                 self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
@@ -360,10 +361,11 @@ class HttpContracts(unittest.IsolatedAsyncioTestCase):
 
         entered, release = asyncio.Event(), asyncio.Event()
         async def hold(request):
-            payload = json.loads(request.content)
             if not entered.is_set():
                 entered.set()
                 await release.wait()
+            else:
+                await asyncio.sleep(0.01)
             return httpx.Response(200, json={"choices": [{"finish_reason": "stop"}],
                                              "usage": {"prompt_tokens": 10, "completion_tokens": 2}})
         self.backend.transport = httpx.MockTransport(hold)
