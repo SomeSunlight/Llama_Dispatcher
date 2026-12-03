@@ -314,8 +314,15 @@ no setting change. Native history can also contain other direct/routed
 traffic; do not count it as a test client. Keep the printed integrated DB
 path. If the test port still listens, follow the existing warning and
 inspect only that owned test listener; do not kill unknown PIDs. Runner
-syntax and simulated contracts are verified; this actual Windows smoke
-has not yet been run by the owner.
+syntax and simulated contracts are verified. Owner ran this on Speedy
+on 2026-12-04 local time: both aliases passed all checks, four HTTP 200
+real inference calls with verified SQLite proxy audits, test listener
+stopped. Both aliases used qwen3.8-flash-next-iq3_s. Streaming durations
+0.797 and 1.125 seconds (3 and 38 SSE events, not tokens). The supplied
+log confirms the HTTP smoke, not native table contents or actual engine
+sampling settings. No need to repeat the HTTP smoke. Remaining review:
+read-only native/interval SQL, standalone resume dedup, real Hermes
+role alternation and optional parallel=2 disposition.
 
 ### 3. DataGrip review (read-only)
 
