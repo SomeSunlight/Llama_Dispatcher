@@ -207,6 +207,167 @@ batch-MTP), real additional engine adapters and visualizations are deferred.
 Do not expand S05 merely because upstream offers another field. S06-S10 remain
 separate.
 
+## V12 review candidate — Speedy owner acceptance
+
+The refined target above is implemented in schema v12 (code head 1277f15,
+[CI 47221298180](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/47221298180),
+130 tests on each platform, one Windows skip; PowerShell and ContextCanon
+checks passed). The v11 review below is historical, not the current
+instructions. CI is synthetic, not proof of actual Speedy or Hermes behavior.
+
+### Implementation decisions and limitations
+
+- `v_backend_native_request_core` is the engine-neutral native request view;
+  the existing `v_backend_native_requests` remains compatible. New
+  `native_extension_json` values use backend_kind, adapter schema_version
+  and explicitly typed allowlisted fields. Strata-specific v11 columns are
+  still populated for existing SQL clients (small intentional compatibility
+  duplication in new JSON); older rows are not rewritten or backfilled.
+  Invalid values become null, absent keys remain absent. No prompt, answer,
+  tools, unfiltered payload, log text or credentials.
+- Reuse S04 `backend_config_snapshots` and `v_engine_configuration`.
+  Each successful source records a normalized observed configuration
+  revision only when changed; `backend_native_scrapes.config_snapshot_id`
+  references the source-specific revision at observation. /metrics
+  contains model/build/KV/cache/drafting and selected hardware inventory;
+  /v1/telemetry provides model/context and configured/effective slots.
+  Separate observations are not a simultaneous merged configuration and
+  not attributed to old requests in the ring. Missing configuration remains
+  unknown. No permanent per-request native effective sampling inference.
+- Collector polls /metrics?requests=all and /v1/telemetry normally at
+  60 seconds (same timeout/size/DB cap/backoff). A 404 switches that
+  collector run to /v1/status fallback; auth, schema and transport errors
+  remain visible. Native /metrics live and telemetry work/rate observations
+  retain distinct names/source scopes; recent/totals from telemetry are not
+  inserted a second time as completed request data.
+- `backend_native_activity` retains four bounded event kinds, dedup by
+  endpoint/backend kind/instance ID/sequence. `activity_gap` counts new
+  missing/invalid sequence observations when known; first observed coverage
+  can start mid-ring. `v_backend_native_lifecycle` derives only ordered,
+  nonnegative pairs; duplicates of the same event kind are ambiguous.
+  Native ID+server counter epoch+endpoint/backend kind permit a join to
+  native history only when all are known. No join to a proxy request.
+- `v_dispatcher_request_intervals`: high-resolution monotonic
+  perf_counter intervals and UTC wall-clock endpoints for routed calls;
+  overlap counts other *recorded* requests to the same target within the
+  same Dispatcher session. It is not peak concurrency, engine slot count
+  or a view of direct/bypass traffic; not yet recorded calls are invisible.
+  Existing TTFT measures first response bytes (nonstream attached response
+  is read as a whole), not a guaranteed first semantic token; counts come
+  from API usage when present, no tokenizer estimates. Forwarded parameters
+  retain the existing S04 prepared/forwarded versus observed distinction.
+- `v_backend_output_intervals` uses adjacent native completed-plus-in-flight
+  output counter samples with a common positive source time interval and
+  instance identity; missing/decreasing counters yield NULL. It is an
+  interval average, not instantaneous decode speed. No high-rate poll.
+- Existing SQLite rows, views and marked review DB are preserved by an
+  additive v11->v12 migration. A successful code run is not merge approval.
+
+### 1. Resume the isolated review database
+
+PowerShell 7, separate checkout only. Stop any previous review collector
+and close the review DB in DataGrip before optional file backup. Do not
+open production or historical DBs with the new build.
+
+```powershell
+Set-Location 'C:\Services\AI\Llama_Dispatcher-Test'
+git status --short
+git fetch origin
+git switch feature/13-strata-native-telemetry
+git pull --ff-only
+uv sync --frozen
+if (-not $env:STRATA_NATIVE_KEY) {
+    $secure = ConvertTo-SecureString -String (
+        (Get-Content -LiteralPath 'C:\Caddy\speedy-api-key.dpapi' -Raw).Trim()
+    )
+    $env:STRATA_NATIVE_KEY = [System.Net.NetworkCredential]::new('', $secure).Password
+}
+uv run --frozen python scripts/s05_review_telemetry.py --resume --seconds 90 --interval 30
+uv run --frozen python scripts/s05_review_telemetry.py --resume --seconds 45 --interval 30
+```
+
+Use the existing valid native key; if the DPAPI file is not usable, use
+Read-Host -AsSecureString instead. Resume is restricted to the matching
+marked S05 file and supports v11 and current v12. First resume upgrades only
+that review DB; second resume checks persistent dedup. No inference or
+listener created. With no new traffic, repeated native IDs are not inserted;
+new legitimate traffic may add records. Older v11 rows have no new JSON
+extension; later new requests carry it. Native events can supplement existing
+native history without altering its rows. If no events remain in the native
+ring, that is missing evidence rather than failure to infer them.
+
+### 2. Integrated loopback smoke (owner opt-in)
+
+```powershell
+./scripts/s03_speedy_smoke.ps1 -Telemetry -Inference
+```
+
+Reuse the existing safe S03 one-shot runner. This mode creates a unique
+`instances/S05_Integrated_<uuid>/data/metrics.db`, uses loopback port 18001
+(or another free -DispatcherPort), a disposable authenticated test client,
+and an independent alias policy (agent none, sparringpartner high).
+It sends two small synthetic calls per alias (stream/nonstream) through
+one test Dispatcher attached to the already running native Strata,
+then allows one ordinary collector interval before closing the test job.
+No Caddy or productive Dispatcher changes, no second inference engine,
+no setting change. Native history can also contain other direct/routed
+traffic; do not count it as a test client. Keep the printed integrated DB
+path. If the test port still listens, follow the existing warning and
+inspect only that owned test listener; do not kill unknown PIDs. Runner
+syntax and simulated contracts are verified; this actual Windows smoke
+has not yet been run by the owner.
+
+### 3. DataGrip review (read-only)
+
+Use the existing marked review DB for native history/restart checks and
+the printed new integrated DB for actual proxy measurements.
+
+```sql
+PRAGMA user_version;       -- 12
+PRAGMA integrity_check;    -- ok
+PRAGMA foreign_key_check;  -- no rows
+
+SELECT collected_at,endpoint_path,outcome,instance_id,history_rows,
+       new_requests,unidentified_requests,activity_first_seq,
+       activity_last_seq,activity_gap,config_snapshot_id
+FROM v_backend_native_scrapes ORDER BY id DESC LIMIT 20;
+
+SELECT endpoint,server_epoch,native_request_id,COUNT(*) AS copies
+FROM backend_native_requests GROUP BY 1,2,3 HAVING COUNT(*)>1;
+
+SELECT endpoint,backend_kind,instance_id,sequence,COUNT(*) AS copies
+FROM backend_native_activity GROUP BY 1,2,3,4 HAVING COUNT(*)>1;
+
+SELECT native_request_id,queue_wait_s,admission_to_first_token_s,
+       first_token_to_finish_s,queue_to_finish_s,native_history_row_id
+FROM v_backend_native_lifecycle ORDER BY queued_epoch DESC LIMIT 12;
+
+SELECT snapshot_id,source,collected_at,config_json FROM v_engine_configuration
+WHERE stage='engine_observed' ORDER BY snapshot_id DESC LIMIT 8;
+
+SELECT backend_kind,native_request_id,prompt_total,prompt_read,reused,output_tokens,
+       native_extension_json FROM v_backend_native_request_core
+ORDER BY observation_id DESC LIMIT 12;
+
+-- Integrated review DB: only actual routed requests have proxy identity.
+SELECT client_model,target_model,client_id,observed_interval_s,
+       overlapping_recorded_requests,prompt_tokens,completion_tokens,ttft,outcome
+FROM v_dispatcher_request_intervals ORDER BY request_id DESC LIMIT 12;
+
+SELECT client_model,forwarded_params_json,engine_observed_params_json
+FROM v_engine_requests ORDER BY request_id DESC LIMIT 8;
+```
+
+The standalone DB has no Dispatcher intervals; that is intentional.
+Review gaps and unknowns, not just row count; no duplicate identities.
+In the integrated DB expect successful test-client audit rows for both
+aliases and native scrapes; do not require exact native-to-proxy join.
+The actual real Hermes parallel=1 alternating workload and disposition of
+the optional parallel=2 trial follow separately, with no benchmark sweep.
+No production migration; rollback is to the untouched installation/DB,
+never downgrade v12 in place. The 512 MiB cap remains a safety limit,
+not a promise of six months retention; S06 will address backup/retention.
+
 ## Existing v11 source contract and evidence (historical implementation)
 
 Source inspection (not an experiment on Speedy): upstream Niko1221/Strata
