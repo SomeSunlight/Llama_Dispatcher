@@ -1657,7 +1657,6 @@ async def proxy_to_llama(path: str, request: Request):
     # This is still *only* the legacy managed llama.cpp route, never an attach.
     backend = getattr(orchestrator, "backend", LEGACY_LLAMA_BACKEND)
     target_url = backend.legacy_endpoint(orchestrator._proxy_target_port).v1_url(path)
-    start = time.monotonic()
     from database_manager import _now_local
     received_at = _now_local()
     request_run_id = orchestrator._active_run_id
@@ -1687,7 +1686,7 @@ async def proxy_to_llama(path: str, request: Request):
                     upstream_status = resp.status_code
                     async for chunk in resp.aiter_bytes():
                         if first_chunk:
-                            stats["ttft"] = time.monotonic() - start
+                            stats["ttft"] = time.perf_counter() - interval_start
                             first_chunk = False
                         if is_stream:
                             # SSE-Zeilen nach usage/finish_reason durchsuchen
@@ -1742,7 +1741,7 @@ async def proxy_to_llama(path: str, request: Request):
                     prompt_tokens=stats.get("prompt_tokens"),
                     completion_tokens=stats.get("completion_tokens"),
                     finish_reason=stats.get("finish_reason"),
-                    duration=time.monotonic() - start,
+                    duration=interval_finish - interval_start,
                     ttft=stats.get("ttft"),
                     status_code=stats.get("status_code", 200),
                     injected_params=injected_json,

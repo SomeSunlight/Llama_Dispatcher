@@ -244,6 +244,8 @@ class HttpContracts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(log["prompt_tokens"], 7)
         self.assertEqual(log["effective_params"]["reasoning_effort"], "low")
         self.assertGreaterEqual(log["request_finished_monotonic"], log["request_started_monotonic"])
+        self.assertEqual(log["duration"], log["request_finished_monotonic"] - log["request_started_monotonic"])
+        self.assertTrue(0 <= log["ttft"] <= log["duration"])
 
     async def test_streaming_preserves_raw_sse_and_usage(self):
         self.streaming = True

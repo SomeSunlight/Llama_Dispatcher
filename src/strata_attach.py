@@ -243,7 +243,6 @@ class StrataBackend:
         is_stream = forwarded.get("stream") is True
         client_model = body.get("model")
         client_id = getattr(request.state, "client_id", None)
-        start = time.monotonic()
         interval_start = time.perf_counter()
         request_started_at = datetime.now(timezone.utc).isoformat()
         from database_manager import _now_local
@@ -262,7 +261,6 @@ class StrataBackend:
             if audited:
                 return
             audited = True
-            finished = time.monotonic()
             interval_finish = time.perf_counter()
             finished_at = datetime.now(timezone.utc).isoformat()
             # Attached does not claim a Dispatcher-launched execution_run.
@@ -289,7 +287,7 @@ class StrataBackend:
                     prompt_tokens=stats["prompt_tokens"],
                     completion_tokens=stats["completion_tokens"],
                     finish_reason=stats["finish_reason"],
-                    duration=finished - start, ttft=stats["ttft"],
+                    duration=interval_finish - interval_start, ttft=stats["ttft"],
                     status_code=stats["status_code"],
                     injected_params=json.dumps(injected_safe, sort_keys=True)
                     if injected_safe else None,
@@ -345,7 +343,7 @@ class StrataBackend:
             try:
                 raw = await upstream.aread()
                 if raw:
-                    stats["ttft"] = time.monotonic() - start
+                    stats["ttft"] = time.perf_counter() - interval_start
                 if not is_stream:
                     try:
                         _extract_response_stats(json.loads(raw), stats)
@@ -374,7 +372,7 @@ class StrataBackend:
             try:
                 async for chunk in upstream.aiter_raw():
                     if stats["ttft"] is None:
-                        stats["ttft"] = time.monotonic() - start
+                        stats["ttft"] = time.perf_counter() - interval_start
                     pending.extend(chunk)
                     if len(pending) > 1048576:
                         pending.clear()

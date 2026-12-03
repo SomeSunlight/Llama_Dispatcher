@@ -252,7 +252,9 @@ instructions. CI is synthetic, not proof of actual Speedy or Hermes behavior.
   overlap counts other *recorded* requests to the same target within the
   same Dispatcher session. It is not peak concurrency, engine slot count
   or a view of direct/bypass traffic; not yet recorded calls are invisible.
-  Existing TTFT measures first response bytes (nonstream attached response
+  TTFT, duration and interval endpoints use the same high-resolution
+  perf_counter clock (legacy starts when routed stream execution begins).
+  TTFT measures first response bytes (nonstream attached response
   is read as a whole), not a guaranteed first semantic token; counts come
   from API usage when present, no tokenizer estimates. Forwarded parameters
   retain the existing S04 prepared/forwarded versus observed distinction.
@@ -320,9 +322,14 @@ real inference calls with verified SQLite proxy audits, test listener
 stopped. Both aliases used qwen3.8-flash-next-iq3_s. Streaming durations
 0.797 and 1.125 seconds (3 and 38 SSE events, not tokens). The supplied
 log confirms the HTTP smoke, not native table contents or actual engine
-sampling settings. No need to repeat the HTTP smoke. Remaining review:
-read-only native/interval SQL, standalone resume dedup, real Hermes
-role alternation and optional parallel=2 disposition.
+sampling settings. Follow-up integrated SQL confirmed both native polls,
+12 -> 16 native history rows (4 new), sequence coverage 17..64 with no
+new gap, unchanged configuration references, twelve lifecycle results
+and four completed proxy intervals. The observed 8 ms mixed-clock
+inconsistency is corrected in both proxy timing paths; prior rows stay
+unchanged. No need to repeat the HTTP smoke if regression CI passes.
+Remaining review: standalone DB version/integrity/restart dedup, real
+Hermes role alternation and optional parallel=2 disposition.
 
 ### 3. DataGrip review (read-only)
 
