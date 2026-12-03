@@ -78,7 +78,13 @@ class MetricsDatabase:
                     "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
                 )}
                 sample_columns = {r[1] for r in conn.execute("PRAGMA table_info(backend_metric_samples)")}
-                if not required <= objects or "native_scrape_id" not in sample_columns:
+                native_columns = {r[1] for r in conn.execute("PRAGMA table_info(backend_native_scrapes)")}
+                request_columns = {r[1] for r in conn.execute("PRAGMA table_info(backend_native_requests)")}
+                interval_columns = {r[1] for r in conn.execute("PRAGMA table_info(backend_request_provenance)")}
+                if (not required <= objects or "native_scrape_id" not in sample_columns
+                        or not {"instance_id", "config_snapshot_id", "activity_gap"} <= native_columns
+                        or "native_extension_json" not in request_columns
+                        or not {"request_started_monotonic", "request_finished_monotonic"} <= interval_columns):
                     raise ValueError("Incomplete current SQLite provenance schema")
                 return
             self._execute_schema(conn, self.sql_file.read_text(encoding="utf-8"))

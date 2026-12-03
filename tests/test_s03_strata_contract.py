@@ -241,6 +241,8 @@ class HttpContracts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(log["target_model"], "strata")
         self.assertNotIn("private", json.dumps(log))
         self.assertEqual(log["prompt_tokens"], 7)
+        self.assertEqual(log["effective_params"]["reasoning_effort"], "low")
+        self.assertGreaterEqual(log["request_finished_monotonic"], log["request_started_monotonic"])
 
     async def test_streaming_preserves_raw_sse_and_usage(self):
         self.streaming = True
@@ -254,6 +256,7 @@ class HttpContracts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.last_body["reasoning_effort"], "high")
         log = self.db.insert_proxy_request.call_args.kwargs
         self.assertEqual((log["prompt_tokens"], log["completion_tokens"]), (7, 3))
+        self.assertEqual(log["effective_params"]["reasoning_effort"], "high")
 
     async def test_http_error_status_and_offline_503(self):
         self.status = 429
@@ -336,6 +339,10 @@ class HttpContracts(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(json.loads(configs[0][3])["aliases"]["agent"]["model"], "strata")
                 self.assertEqual(configs[1][:3], ("engine_observed", "http_probe", None))
                 self.assertTrue(json.loads(configs[1][3])["loaded"])
+                intervals = conn.execute("SELECT observed_interval_s,overlapping_recorded_requests "
+                                         "FROM v_dispatcher_request_intervals ORDER BY request_id").fetchall()
+                self.assertEqual(len(intervals), 2)
+                self.assertTrue(all(duration >= 0 and overlap == 0 for duration, overlap in intervals))
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM execution_runs").fetchone()[0], 0)
                 self.assertEqual(conn.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
                 self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])

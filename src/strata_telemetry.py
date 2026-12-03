@@ -282,13 +282,16 @@ def record_activity(conn, endpoint, instance, server_epoch, scrape_id, payload):
     if previous is not None and last < previous:
         return None, None, None
     if sequences:
-        internal_gap = sequences[-1] - sequences[0] + 1 - len(sequences)
+        start = max(first, previous + 1) if previous is not None else first
+        internal_gap = max(0, last - start + 1) - sum(seq >= start for seq in sequences)
         gap = internal_gap if gap is None and internal_gap else (gap + internal_gap if gap is not None else None)
     for item, seq in zip(events, sequences):
         item = obj(item)
         rid, at = native_id(item.get("request_id")), epoch(item.get("at"))
         event = item.get("event")
         if rid is None or at is None or event not in EVENT_KINDS:
+            if previous is None or seq > previous:
+                gap = (gap or 0) + 1
             continue
         finish = item.get("outcome")
         finish = finish if finish in FINISHES and event == "finished" else None

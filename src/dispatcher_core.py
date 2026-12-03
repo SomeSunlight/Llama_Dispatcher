@@ -1672,6 +1672,9 @@ async def proxy_to_llama(path: str, request: Request):
 
     async def _stream_and_log():
         nonlocal upstream_status, outcome
+        from datetime import datetime, timezone
+        interval_start = time.monotonic()
+        interval_started_at = datetime.now(timezone.utc).isoformat()
         first_chunk = True
         non_stream_buf = bytearray()
         try:
@@ -1714,6 +1717,8 @@ async def proxy_to_llama(path: str, request: Request):
                 except (json.JSONDecodeError, ValueError):
                     pass
             # Always log – even on client disconnect (finally always runs)
+            interval_finish = time.monotonic()
+            interval_finished_at = datetime.now(timezone.utc).isoformat()
             try:
                 orchestrator.db.insert_proxy_request(
                     run_id=request_run_id,
@@ -1737,7 +1742,7 @@ async def proxy_to_llama(path: str, request: Request):
                     prompt_tokens=stats.get("prompt_tokens"),
                     completion_tokens=stats.get("completion_tokens"),
                     finish_reason=stats.get("finish_reason"),
-                    duration=time.monotonic() - start,
+                    duration=interval_finish - start,
                     ttft=stats.get("ttft"),
                     status_code=stats.get("status_code", 200),
                     injected_params=injected_json,
@@ -1748,6 +1753,8 @@ async def proxy_to_llama(path: str, request: Request):
                     resolved_policy=policy_snapshot,
                     upstream_status_code=upstream_status,
                     outcome=outcome,
+                    request_started_at=interval_started_at, request_finished_at=interval_finished_at,
+                    request_started_monotonic=interval_start, request_finished_monotonic=interval_finish,
                 )
             except Exception:
                 print("[PROXY] Unable to record request audit.")
