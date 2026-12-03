@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS backend_native_activity (
 );
 CREATE INDEX IF NOT EXISTS idx_native_activity_request
 ON backend_native_activity(endpoint,backend_kind,instance_id,native_request_id);
+CREATE INDEX IF NOT EXISTS idx_native_scrape_instance_seq
+ON backend_native_scrapes(instance_id,activity_last_seq);
 
 -- An event is not a proxy request. Duplicate event types are ambiguous.
 CREATE VIEW IF NOT EXISTS v_backend_native_lifecycle AS
@@ -26,16 +28,23 @@ WITH times AS (
            CASE WHEN SUM(event_type='queued')=1 THEN MAX(CASE WHEN event_type='queued' THEN source_epoch END) END AS queued_epoch,
            CASE WHEN SUM(event_type='admitted')=1 THEN MAX(CASE WHEN event_type='admitted' THEN source_epoch END) END AS admitted_epoch,
            CASE WHEN SUM(event_type='first_token')=1 THEN MAX(CASE WHEN event_type='first_token' THEN source_epoch END) END AS first_token_epoch,
-           CASE WHEN SUM(event_type='finished')=1 THEN MAX(CASE WHEN event_type='finished' THEN source_epoch END) END AS finished_epoch
+           CASE WHEN SUM(event_type='finished')=1 THEN MAX(CASE WHEN event_type='finished' THEN source_epoch END) END AS finished_epoch,
+           CASE WHEN SUM(event_type='queued')=1 THEN MAX(CASE WHEN event_type='queued' THEN sequence END) END AS queued_seq,
+           CASE WHEN SUM(event_type='admitted')=1 THEN MAX(CASE WHEN event_type='admitted' THEN sequence END) END AS admitted_seq,
+           CASE WHEN SUM(event_type='first_token')=1 THEN MAX(CASE WHEN event_type='first_token' THEN sequence END) END AS first_token_seq,
+           CASE WHEN SUM(event_type='finished')=1 THEN MAX(CASE WHEN event_type='finished' THEN sequence END) END AS finished_seq
     FROM backend_native_activity GROUP BY endpoint,backend_kind,instance_id,native_request_id
 )
 SELECT t.*, r.id AS native_history_row_id,
-       CASE WHEN admitted_epoch >= queued_epoch THEN admitted_epoch-queued_epoch END AS queue_wait_s,
-       CASE WHEN first_token_epoch >= admitted_epoch THEN first_token_epoch-admitted_epoch END AS admission_to_first_token_s,
-       CASE WHEN finished_epoch >= first_token_epoch THEN finished_epoch-first_token_epoch END AS first_token_to_finish_s,
-       CASE WHEN finished_epoch >= queued_epoch THEN finished_epoch-queued_epoch END AS queue_to_finish_s
-FROM times t LEFT JOIN backend_native_requests r
-ON t.backend_kind='strata' AND r.endpoint=t.endpoint AND r.server_epoch=t.server_epoch
+       CASE WHEN admitted_seq > queued_seq AND admitted_epoch >= queued_epoch THEN admitted_epoch-queued_epoch END AS queue_wait_s,
+       CASE WHEN first_token_seq > admitted_seq AND first_token_epoch >= admitted_epoch THEN first_token_epoch-admitted_epoch END AS admission_to_first_token_s,
+       CASE WHEN finished_seq > first_token_seq AND finished_epoch >= first_token_epoch THEN finished_epoch-first_token_epoch END AS first_token_to_finish_s,
+       CASE WHEN finished_seq > queued_seq AND finished_epoch >= queued_epoch THEN finished_epoch-queued_epoch END AS queue_to_finish_s
+FROM times t LEFT JOIN (
+    SELECT r.*, b.backend_kind FROM backend_native_requests r
+    JOIN backend_native_scrapes s ON s.id=r.first_scrape_id
+    JOIN backend_sessions b ON b.session_id=s.session_id
+) r ON r.backend_kind=t.backend_kind AND r.endpoint=t.endpoint AND r.server_epoch=t.server_epoch
 AND r.native_request_id=t.native_request_id;
 
 -- Only requests actually observed by this Dispatcher session, not engine slots.
@@ -47,14 +56,33 @@ SELECT p.id AS request_id, q.session_id, p.target_model, p.client_model, p.clien
        q.request_started_monotonic, q.request_finished_monotonic,
        CASE WHEN q.request_finished_monotonic >= q.request_started_monotonic
             THEN q.request_finished_monotonic-q.request_started_monotonic END AS observed_interval_s,
-       CASE WHEN q.request_finished_monotonic >= q.request_started_monotonic THEN (
+       CASE WHEN p.target_model IS NOT NULL AND q.request_finished_monotonic > q.request_started_monotonic THEN (
           SELECT COUNT(*) FROM backend_request_provenance other
           JOIN metrics_proxy_requests op ON op.id=other.request_id
           WHERE other.session_id=q.session_id AND other.request_id<>q.request_id
-            AND op.target_model IS p.target_model
-            AND other.request_finished_monotonic>=other.request_started_monotonic
+            AND op.target_model = p.target_model
+            AND other.request_finished_monotonic>other.request_started_monotonic
             AND other.request_started_monotonic<q.request_finished_monotonic
             AND other.request_finished_monotonic>q.request_started_monotonic
        ) END AS overlapping_recorded_requests,
        p.prompt_tokens,p.completion_tokens,p.ttft,p.duration,q.outcome
 FROM backend_request_provenance q JOIN metrics_proxy_requests p ON p.id=q.request_id;
+
+-- Adjacent observed counter values, not an instantaneous rate or sum of per-request rates.
+CREATE VIEW IF NOT EXISTS v_backend_output_intervals AS
+WITH observations AS (
+    SELECT s.id AS scrape_id,b.endpoint,b.backend_kind,s.instance_id,s.source_at,m.value AS output_counter,
+           LAG(s.source_at) OVER w AS previous_at,
+           LAG(m.value) OVER w AS previous_counter
+    FROM backend_metric_samples m
+    JOIN backend_native_scrapes s ON s.id=m.native_scrape_id
+    JOIN backend_sessions b ON b.session_id=s.session_id
+    WHERE m.metric_name='rates.output_tokens_server_counter' AND s.instance_id IS NOT NULL
+    WINDOW w AS (PARTITION BY b.endpoint,b.backend_kind,s.instance_id ORDER BY s.id)
+), intervals AS (
+    SELECT *, (julianday(source_at)-julianday(previous_at))*86400.0 AS interval_s
+    FROM observations
+)
+SELECT *, CASE WHEN interval_s>0 AND output_counter>=previous_counter
+               THEN (output_counter-previous_counter)/interval_s END AS aggregate_output_tok_s
+FROM intervals;

@@ -1,6 +1,7 @@
 """S03 mock-first contracts: no native engine, network, model files or processes."""
 from __future__ import annotations
 
+import asyncio
 import json
 import hashlib
 import sys
@@ -350,6 +351,40 @@ class HttpContracts(unittest.IsolatedAsyncioTestCase):
                 for secret in ("private-control", "private-stop", "private-prompt",
                                "native-test-secret", "disposable-client-credential"):
                     self.assertNotIn(secret, dump)
+
+    async def test_s05_overlapping_calls_share_target_but_not_engine_inference_claim(self):
+        from contextlib import closing
+        import sqlite3
+        import tempfile
+        from database_manager import MetricsDatabase
+
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def hold(request):
+            payload = json.loads(request.content)
+            if not entered.is_set():
+                entered.set()
+                await release.wait()
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop"}],
+                                             "usage": {"prompt_tokens": 10, "completion_tokens": 2}})
+        self.backend.transport = httpx.MockTransport(hold)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "metrics.db"
+            self.orc.db = MetricsDatabase(path, ROOT / "src" / "init_db.sql")
+            first = asyncio.create_task(core.proxy_to_llama("chat/completions",
+                                        incoming({"model": "agent"})))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                second = await core.proxy_to_llama("chat/completions",
+                                                 incoming({"model": "sparringpartner"}))
+                self.assertEqual(second.status_code, 200)
+            finally:
+                release.set()
+                await asyncio.wait_for(first, 2)
+            with closing(sqlite3.connect(path)) as conn:
+                rows = conn.execute("SELECT client_model,target_model,overlapping_recorded_requests "
+                                    "FROM v_dispatcher_request_intervals ORDER BY client_model").fetchall()
+                self.assertEqual(rows, [("agent", "strata", 1), ("sparringpartner", "strata", 1)])
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM backend_native_requests").fetchone()[0], 0)
 
     async def test_native_control_routes_are_never_forwarded(self):
         response = await core.proxy_to_llama("unload", incoming({"model": "agent"}))

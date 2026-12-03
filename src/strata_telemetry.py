@@ -66,7 +66,10 @@ ENGINE = {"max_context": "tokens", "conversation_cache_mib": "MiB",
           "conversation_cache_slots": "count", "expert_slots": "count", "vram_free_mib": "MiB"}
 STATUS = {"uptime_s": "s", "cache_max_tokens": "tokens"}
 REQUEST_EXTENSION = {"projection": "boolean", "reasoning_recoveries": "count",
-                     "reasoning_repeat_coverage": "fraction"}
+                     "reasoning_repeat_coverage": "fraction",
+                     "hit_rate": "fraction", "pcie_share": "fraction",
+                     "drafts_offered": "count", "drafts_accepted": "count",
+                     "ram_blobs": "count", "file_blobs": "count", "file_mb": "number"}
 CONFIG_COMMON = {"model": "identifier", "version": "identifier", "max_context": "count",
                  "context": "count", "kv": ("int8", "int4", "fp16", "bf16", "fp32", "q8", "q4", "k8v4"),
                  "kv_resident": "count"}
@@ -233,6 +236,8 @@ def observed_configuration(payload, path):
     elif path == TELEMETRY:
         model, work = obj(payload.get("model")), obj(payload.get("work"))
         common = fields(model, {"id": "identifier", "context": "count"})
+        if "id" in common:
+            common["model"] = common.pop("id")
         common.update(fields(work, {"slots_requested": "count", "slots_effective": "count"}))
         if common:
             return {"schema_version": 1, "backend_kind": "strata", "common": common}
@@ -358,6 +363,8 @@ def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms
                     "batch_window_rows": ("reported", "unavailable"),
                     "per_device": ("measured", "unavailable"),
                 })
+                quality["instance"] = fields(payload.get("instance"), {
+                    "boot_time": "number", "state": ("ready", "draining")})
                 first, last, gap = record_activity(conn, endpoint, instance, server_epoch, scrape_id, payload)
                 conn.execute("""UPDATE backend_native_scrapes
                     SET instance_id=?,native_extension_json=?,config_snapshot_id=?,

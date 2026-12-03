@@ -131,7 +131,8 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
                          [(1,), (1,), (2,)])
         saved = json.loads(self.query("SELECT native_extension_json FROM backend_native_requests")[0][0])
         self.assertEqual(saved["values"], {"projection": True, "reasoning_recoveries": 0,
-                                          "reasoning_repeat_coverage": 0.25})
+                                          "reasoning_repeat_coverage": 0.25,
+                                          "hit_rate": 0.8, "drafts_offered": 0, "drafts_accepted": None})
         config = json.loads(self.query("SELECT config_json FROM backend_config_snapshots ORDER BY id")[0][0])
         self.assertEqual(config["native"]["values"]["spec_min_p"], 0.7)
         self.assertNotIn("drafting_note", config["native"]["values"])
@@ -142,6 +143,15 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(self.query("SELECT config_json FROM backend_config_snapshots "
                                                "WHERE session_id='other'")[0][0]), other)
         self.assertEqual(other["values"], {"cache_pages": 42, "bad": None})
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            scrape_id = conn.execute(
+                "INSERT INTO backend_native_scrapes (session_id,collected_at,endpoint_path,outcome,duration_ms)"
+                " VALUES ('other','t','/native','ok',1)").lastrowid
+            conn.execute("INSERT INTO backend_native_requests (endpoint,server_epoch,native_request_id,"
+                         "first_scrape_id,prompt_tokens,native_extension_json) VALUES (?,?,?,?,?,?)",
+                         ("http://127.0.0.1:9000", 1796200000, "synthetic-id", scrape_id, 8, encode(other)))
+        self.assertEqual(json.loads(self.query("SELECT native_extension_json FROM backend_native_requests "
+                                               "WHERE native_request_id='synthetic-id'")[0][0]), other)
         self.assertNotIn(KEY, encode(other))
 
     def test_activity_identity_restart_gap_and_missing(self):
@@ -167,6 +177,17 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.query("SELECT value FROM v_backend_native_samples "
                                     "WHERE metric_name='work.slots_decoding'"), [(None,)]*4)
         self.assertNotIn(KEY.encode(), self.path.read_bytes())
+
+    def test_rate_intervals_do_not_cross_instance_or_counter_reset(self):
+        for instance, offset, count in [("a"*32, 10, 5), ("a"*32, 20, 105),
+                                        ("a"*32, 30, 1), ("b"*32, 40, 10)]:
+            self.store(telemetry(instance=instance, sampled_at=1796200000+offset,
+                                 rates={"output_tokens_server_counter": count}), path=TELEMETRY)
+        result = self.query("SELECT aggregate_output_tok_s FROM v_backend_output_intervals ORDER BY scrape_id")
+        self.assertIsNone(result[0][0])
+        self.assertAlmostEqual(result[1][0], 10.0, places=3)
+        self.assertIsNone(result[2][0])
+        self.assertIsNone(result[3][0])
 
     def test_slot_counts_require_complete_report(self):
         work = {"slots_effective": 2, "slots_requested": 2, "active": 2,
