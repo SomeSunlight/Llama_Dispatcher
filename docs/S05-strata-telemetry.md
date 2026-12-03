@@ -96,6 +96,67 @@ or bus utilization. A derived local-hit share (1-pcie_share)*hit_rate is
 approximate because the source fractions are rounded; only expose if useful
 and both inputs are known. Do not make it a gate.
 
+### Live endpoint inventory and source decision (2026-12-03)
+
+Owner supplied an actual authenticated /v1/telemetry response from Speedy:
+schema_version=1, source=server-v1, explicit instance.id, boot_time, loaded
+model and 131072 context, requested/effective slots 1/1, idle, queued=0.
+Occupied slots and batch/stage measurements are unavailable (not zero);
+request correlation is reported within Strata, not with Dispatcher IDs.
+The 12 recent IDs and totals agree with the earlier /metrics evidence;
+recent is a reduced subset, without prompt_read, expert/draft details
+or engine configuration. Keep /metrics?requests=all authoritative for
+settled request history, configuration, cache and basic hardware; prefer
+/v1/telemetry for instance identity, current load/slot counts, queue and
+admission counters and the bounded native activity ring. Replace routine
+/v1/status polling when telemetry v1 is supported; retain status as a
+compatibility fallback for an explicitly unsupported endpoint (404), not
+as a way to conceal authentication, schema or transport failures.
+Do not require a third routine poll or ingest duplicate recent/totals.
+The new endpoint alone does not replace /metrics.
+
+Activity contains the latest 32 events, sequence 17..48 in this snapshot,
+covering eight complete request lifecycles out of twelve retained requests.
+The upstream v0.2.24 handler explicitly limits the returned ring to 32
+([server.py](https://github.com/Niko1221/Strata/blob/v0.2.24/terminal/serve/server.py#L7801-L7820)).
+Retain the four useful allowlisted event kinds queued/admitted/first_token/
+finished (with validated outcome if supplied), deduplicate by endpoint +
+instance.id + sequence, and preserve gaps and incomplete lifecycles.
+Use existing event storage if suitable; no full tracing subsystem.
+If both relevant events exist in order for the same native request, derive
+queue wait and admission-to-first-token; first-to-finish is wall-clock
+span, not engine decode time. Use source timestamps and reject negative
+intervals; native event timing is not a monotonic local clock. Preserve
+raw events independently of immutable completed request rows. Correlate to
+native history only on verified native ID and compatible server lifetime
+(totals.since observed in both responses); no inferred Dispatcher join.
+A sequence gap or missing event means unknown, not zero. No high-frequency
+polling or guarantee of complete events. The first observed ring may start
+above sequence 1; distinguish initial coverage from later missed events.
+
+Observed example: requests with 388 and 13096 prompt tokens entered the
+queue about 0.002161 s apart. The second was admitted when the first
+finished; queue wait 2.102887 s, admission-to-first-token 6.134010 s,
+queue-to-finish 14.945237 s. This demonstrates overlapping open requests
+but sequential admission at parallel=1, not parallel decoding.
+The history duration of the second request is 12.8 s, consistent with
+admission-to-finish, not its full queue-to-finish time. Do not equate
+history start/duration with HTTP ingress/egress.
+
+The native aggregate output counter includes completed and in-flight
+generated tokens; keep its source/scope distinct from completed totals.
+Derive rates only over valid same-instance intervals and monotonic
+counter observations; not a sum of independent per-request rates.
+Use normal bounded polling; no new batch-telemetry flags.
+
+Hardware caveat: this idle sample reports devices[0].mem_used about
+1.51 GiB (24 GiB total), whereas the earlier /metrics snapshot reported
+22.24 GiB. These observations are not simultaneous; cause is unknown.
+Do not infer memory release or substitute one value for another. Compare
+the two sources during the later short smoke if convenient; retain source
+labels and do not expand S05 into GPU-sensor debugging. The live inventory
+did not exercise active slots, and does not establish parallel=2 capacity.
+
 ### Practical review: a short experiment, not a benchmark campaign
 
 Use Hermes in the existing NemoClaw/OpenShell environment and the two
