@@ -1,5 +1,6 @@
 """S05: synthetic native API, real SQLite; never contact an actual engine."""
 import asyncio
+import json
 from contextlib import closing
 import sqlite3
 import sys
@@ -16,6 +17,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from database_manager import MetricsDatabase, SCHEMA_VERSION
 from strata_telemetry import NativeCollector, record, PATHS, MAX_BYTES
 from s05_review_telemetry import review_path
+from telemetry_contract import extension, encode
 
 ENDPOINT = "http://127.0.0.1:8080"
 KEY = "synthetic-native-key"
@@ -39,6 +41,21 @@ def metrics(rows, since=1796200000.0, **values):
                          "gpus": [{"index": 0, "util": 0, "mem_total": 1024}]},
             "conversation_cache": {"parked": 0, "restores": 0},
             **values}
+
+
+def telemetry(instance="a"*32, since=1796200000.0, last=4, events=None, **values):
+    if events is None:
+        events = [{"seq": i, "event": kind, "request_id": "abcdef012345",
+                   "at": since + i, "outcome": "stop" if i == 4 else None}
+                  for i, kind in enumerate(("queued", "admitted", "first_token", "finished"), 1)]
+    return {"schema_version": 1, "source": "server-v1", "sampled_at": since + 10,
+            "instance": {"id": instance, "boot_time": int(since), "state": "ready"},
+            "model": {"id": "native-model", "loaded": True, "context": 65536},
+            "totals": {"since": since, "requests": 1}, "work": {"slots_requested": 1,
+                "slots_effective": 1, "active": 0, "queued": 0, "slots": []},
+            "rates": {"output_tokens_server_counter": 5},
+            "quality": {"request_correlation": "reported", "batch_window_rows": "unavailable"},
+            "activity": {"last_seq": last, "events": events}, **values}
 
 
 class S05Tests(unittest.IsolatedAsyncioTestCase):
@@ -97,6 +114,85 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
                          [(2,), (1,)])
         self.assertEqual(self.query("SELECT prompt_read,reused,hit_rate,drafts_offered,output_tokens "
                                     "FROM backend_native_requests"), [(None, None, None, None, None)])
+
+    def test_native_extensions_and_config_revisions(self):
+        data = metrics([row(projection=True, reasoning_recoveries=0,
+                            reasoning_repeat_coverage=0.25)],
+                       engine={"model": "native-model", "version": "1.2.3",
+                               "kv": "int8", "kv_resident": 32768,
+                               "spec_min_p": "0.70", "expert_slots": 7,
+                               "drafting_note": "PRIVATE"})
+        self.store(data)
+        self.store(data)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM backend_config_snapshots"), [(1,)])
+        data["engine"]["expert_slots"] = 8
+        self.store(data)
+        self.assertEqual(self.query("SELECT config_snapshot_id FROM backend_native_scrapes ORDER BY id"),
+                         [(1,), (1,), (2,)])
+        saved = json.loads(self.query("SELECT native_extension_json FROM backend_native_requests")[0][0])
+        self.assertEqual(saved["values"], {"projection": True, "reasoning_recoveries": 0,
+                                          "reasoning_repeat_coverage": 0.25})
+        config = json.loads(self.query("SELECT config_json FROM backend_config_snapshots ORDER BY id")[0][0])
+        self.assertEqual(config["native"]["values"]["spec_min_p"], 0.7)
+        self.assertNotIn("drafting_note", config["native"]["values"])
+        other = extension("synthetic_backend", {"cache_pages": 42, "private": KEY, "bad": -1},
+                          {"cache_pages": "count", "bad": "count"})
+        self.db.register_attachment("other", "synthetic_backend", "http://127.0.0.1:9000")
+        self.db.record_backend_config("other", "engine_observed", "synthetic", other)
+        self.assertEqual(json.loads(self.query("SELECT config_json FROM backend_config_snapshots "
+                                               "WHERE session_id='other'")[0][0]), other)
+        self.assertEqual(other["values"], {"cache_pages": 42, "bad": None})
+        self.assertNotIn(KEY, encode(other))
+
+    def test_activity_identity_restart_gap_and_missing(self):
+        self.store(metrics([row()]))
+        self.store(telemetry(), path=TELEMETRY)
+        self.db.register_attachment("b", "strata", ENDPOINT)
+        self.store(telemetry(), session="b", path=TELEMETRY)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM backend_native_activity"), [(4,)])
+        self.assertEqual(self.query("SELECT native_history_row_id,queue_wait_s,admission_to_first_token_s,"
+                                    "first_token_to_finish_s,queue_to_finish_s FROM v_backend_native_lifecycle"),
+                         [(1, 1.0, 1.0, 1.0, 3.0)])
+        later = [{"seq": 8, "event": "finished", "at": 1796200020,
+                  "request_id": "abcdef012346", "outcome": "stop", "private": KEY}]
+        self.store(telemetry(last=8, events=later), path=TELEMETRY)
+        self.assertEqual(self.query("SELECT activity_gap FROM backend_native_scrapes "
+                                    "WHERE endpoint_path=? ORDER BY id", (TELEMETRY,)), [(None,), (0,), (3,)])
+        self.assertEqual(self.query("SELECT queue_wait_s,native_history_row_id FROM v_backend_native_lifecycle "
+                                    "WHERE native_request_id='abcdef012346'"), [(None, None)])
+        self.store(telemetry(instance="b"*32, since=1796201000), path=TELEMETRY)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM backend_native_activity"), [(9,)])
+        self.assertEqual(self.query("SELECT native_history_row_id FROM v_backend_native_lifecycle "
+                                    "WHERE instance_id=?", ("b"*32,)), [(None,)])
+        self.assertEqual(self.query("SELECT value FROM v_backend_native_samples "
+                                    "WHERE metric_name='work.slots_decoding'"), [(None,)]*4)
+        self.assertNotIn(KEY.encode(), self.path.read_bytes())
+
+    def test_slot_counts_require_complete_report(self):
+        work = {"slots_effective": 2, "slots_requested": 2, "active": 2,
+                "slots": [{"slot": 0, "state": "reading"}, {"slot": 1, "state": "decoding"}]}
+        self.store(telemetry(work=work), path=TELEMETRY)
+        work["slots"][1]["slot"] = 0
+        self.store(telemetry(work=work), path=TELEMETRY)
+        self.assertEqual(self.query("SELECT value FROM v_backend_native_samples "
+                                    "WHERE metric_name='work.slots_decoding' ORDER BY id"), [(1.0,), (None,)])
+
+    async def test_telemetry_no_fallback_on_success_or_auth_error(self):
+        for code in (200, 401, 503):
+            calls = []
+            stop = asyncio.Event()
+            async def handler(request):
+                calls.append(request.url.path)
+                if request.url.path == "/metrics":
+                    return httpx.Response(200, json=metrics([row()]))
+                if request.url.path == TELEMETRY:
+                    return httpx.Response(code, json=telemetry() if code == 200 else {})
+                raise AssertionError("unexpected status fallback")
+            collector = NativeCollector(self.db, "a", ENDPOINT, {},
+                                        transport=httpx.MockTransport(handler))
+            await asyncio.wait_for(collector.run(stop, report=lambda p, *_: stop.set()
+                                                  if p == TELEMETRY else None), 2)
+            self.assertEqual(calls, ["/metrics", TELEMETRY])
 
     def test_status_has_independent_epoch_and_no_last_request_join(self):
         self.store(metrics([row()]))
@@ -191,6 +287,28 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(c.execute("SELECT metric_name,value,native_scrape_id FROM backend_metric_samples").fetchall(),
                              [("existing", 0.0, None)])
             self.assertEqual(c.execute("SELECT COUNT(*) FROM backend_native_requests").fetchone()[0], 0)
+            self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_v11_upgrade_keeps_existing_requests(self):
+        path = self.root / "v11.db"
+        with closing(sqlite3.connect(path)) as c, c:
+            for name in ("init_db.sql", "provenance_schema.sql", "native_telemetry_schema.sql"):
+                c.executescript((ROOT / "src" / name).read_text(encoding="utf-8"))
+            c.execute("ALTER TABLE backend_metric_samples ADD COLUMN native_scrape_id INTEGER")
+            c.execute("PRAGMA user_version=11")
+            c.execute("INSERT INTO backend_sessions (session_id,machine_id,backend_kind,ownership,"
+                      "dispatcher_platform,recorded_at,endpoint) VALUES ('old','m','strata','attached','p','t',?)",
+                      (ENDPOINT,))
+            c.execute("INSERT INTO backend_native_scrapes (session_id,collected_at,endpoint_path,outcome,duration_ms)"
+                      " VALUES ('old','t',?,'ok',1)", (METRICS,))
+            c.execute("INSERT INTO backend_native_requests (endpoint,server_epoch,native_request_id,first_scrape_id,"
+                      "output_tokens) VALUES (?,1796200000,'abcdef012345',1,5)", (ENDPOINT,))
+        db = MetricsDatabase(path, ROOT / "src" / "init_db.sql")
+        db.register_attachment("new", "strata", ENDPOINT)
+        self.assertEqual(record(db, "new", ENDPOINT, METRICS, metrics([row()]), "ok", 200, 1), 0)
+        with closing(sqlite3.connect(path)) as c:
+            self.assertEqual(c.execute("SELECT output_tokens,native_extension_json FROM backend_native_requests").fetchall(),
+                             [(5, None)])
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_review_path_exclusive_and_resume_requires_marker(self):
