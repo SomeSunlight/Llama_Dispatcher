@@ -13,12 +13,17 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from telemetry_contract import encode, extension, fields
+
 INTERVAL = 60.0
 TIMEOUT = 5.0
 MAX_BYTES = 2 * 1024 * 1024
 MAX_HISTORY = 500
 MAX_DATABASE_BYTES = 512 * 1024 * 1024
-PATHS = ("/metrics?requests=all", "/v1/status")
+METRICS = "/metrics?requests=all"
+TELEMETRY = "/v1/telemetry"
+STATUS_PATH = "/v1/status"
+PATHS = (METRICS, TELEMETRY, STATUS_PATH)
 
 # Explicit numeric allowlists. No payloads, arbitrary labels, config, log text,
 # URLs or dynamic keys from the server are stored.
@@ -47,9 +52,9 @@ LIVE = {
 }
 CACHE = {"budget_mib": "MiB", "slots": "count", "parked": "count",
          "requests": "count", "requests_reused": "count", "last_reused": "tokens",
-         "last_prompt": "tokens"}
+         "last_prompt": "tokens", "bytes": "bytes"}
 CACHE_COUNTERS = {"parks": "count", "restores": "count", "evictions": "count",
-                  "reused_tokens": "tokens", "prompt_tokens": "tokens"}
+                  "reused_tokens": "tokens", "prompt_tokens": "tokens", "refused_total": "count"}
 GPU = {"util": "percent", "mem_used": "bytes", "mem_total": "bytes",
        "temp": "degC", "power": "W", "power_limit": "W",
        "pcie_gen": "generation", "pcie_gen_max": "generation",
@@ -60,6 +65,32 @@ HARDWARE = {"cpu": "percent", "ram_used": "bytes", "ram_total": "bytes",
 ENGINE = {"max_context": "tokens", "conversation_cache_mib": "MiB",
           "conversation_cache_slots": "count", "expert_slots": "count", "vram_free_mib": "MiB"}
 STATUS = {"uptime_s": "s", "cache_max_tokens": "tokens"}
+REQUEST_EXTENSION = {"projection": "boolean", "reasoning_recoveries": "count",
+                     "reasoning_repeat_coverage": "fraction"}
+CONFIG_COMMON = {"model": "identifier", "version": "identifier", "max_context": "count",
+                 "context": "count", "kv": ("int8", "int4", "fp16", "bf16", "fp32", "q8", "q4", "k8v4"),
+                 "kv_resident": "count"}
+CONFIG_NATIVE = {"experts": "count", "expert_slots": "count", "expert_cache_mib": "count",
+                 "expert_slots_primary": "count", "expert_cache_primary_mib": "count",
+                 "spec": "count", "mtp_max": "count", "lookup": "count",
+                 "drafting": ("mtp", "dflash2", "none", "dspark", "auto"),
+                 "pcie_frac": "decimal_fraction", "spec_min_p": "decimal_fraction",
+                 "conversation_cache_mib": "count", "conversation_cache_slots": "count",
+                 "conversation_cache_min_free_mib": "count", "conversation_cache_min_tokens": "count",
+                 "prefill_cap": "count", "prefill_stages": "count", "prefill_pipe": "count",
+                 "arena_mib": "count", "pool_workers": "count", "vram_elastic": "count"}
+HARDWARE_INVENTORY = {"gpu_name": "label", "cpu_name": "label", "gpu_count": "count",
+                      "cores": "count", "threads": "count"}
+WORK = {"slots_requested": "count", "slots_effective": "count", "active": "count",
+        "occupied_slots": "count", "queued": "count", "waiting": "count",
+        "outside_slots": "count", "admission_reserved": "count", "admission_rejected": "count",
+        "oldest_queue_s": "s", "queue_timeouts": "count", "client_disconnect_cancels": "count",
+        "requests_omitted": "count"}
+RATE = {"answer_tok_s": "tokens/s", "answer_window_s": "s", "prefill_tok_s": "tokens/s",
+        "output_tokens_server_counter": "tokens"}
+EVENT_KINDS = ("queued", "admitted", "first_token", "finished")
+FINISHES = ("stop", "length", "cancel", "error", "tool_calls", "timeout", "end_turn", "disconnect")
+
 INTEGER_UNITS = {"count", "tokens", "bytes", "generation", "lanes"}
 
 
@@ -118,9 +149,9 @@ def validate_endpoint(endpoint):
     return endpoint.rstrip("/")
 
 
-def samples(payload, metrics):
+def samples(payload, metrics, telemetry=False):
     """Yield (name,value,unit,method,source_at). Unknown within a reported group is NULL."""
-    at = iso(payload.get("time")) if metrics else None
+    at = iso(payload.get("time" if metrics else "sampled_at")) if metrics or telemetry else None
 
     def group(prefix, data, fields, method, source_at=None):
         if not isinstance(data, dict):
@@ -155,6 +186,30 @@ def samples(payload, metrics):
                     continue
                 seen.add(idx)
                 yield from group(f"hardware.gpus.{idx}", card, GPU, "periodic_native_sensor")
+    elif telemetry:
+        work = obj(payload.get("work"))
+        yield from group("work", work, WORK, "periodic_native_state", at)
+        rates = obj(payload.get("rates"))
+        yield from group("rates", rates, {k: v for k, v in RATE.items()
+                                         if k != "output_tokens_server_counter"},
+                         "periodic_native_state", at)
+        yield from group("rates", rates, {"output_tokens_server_counter": "tokens"},
+                         "native_completed_plus_inflight", at)
+        yield from group("model", payload.get("model"), {"context": "tokens"},
+                         "periodic_native_state", at)
+        loaded = obj(payload.get("model")).get("loaded")
+        yield "model.loaded", int(loaded) if type(loaded) is bool else None, "boolean", "periodic_native_state", at
+        slots = work.get("slots")
+        effective = number(work.get("slots_effective"), "count")
+        if (isinstance(slots, list) and effective is not None and 0 < effective <= 64
+                and len(slots) == effective and all(isinstance(s, dict) for s in slots)
+                and {number(s.get("slot"), "count") for s in slots} == set(range(effective))
+                and all(s.get("state") in ("idle", "reading", "decoding") for s in slots)):
+            for phase in ("reading", "decoding"):
+                yield "work.slots_" + phase, sum(s["state"] == phase for s in slots), "count", "derived_native_state", at
+        else:
+            for phase in ("reading", "decoding"):
+                yield "work.slots_" + phase, None, "count", "derived_native_state", at
     else:
         yield from group("status", payload, STATUS, "periodic_native_state")
         yield from group("status.concurrency", payload.get("concurrency"),
@@ -166,21 +221,105 @@ def samples(payload, metrics):
         yield "status.loaded", int(loaded) if type(loaded) is bool else None, "boolean", "periodic_native_state", None
 
 
+def observed_configuration(payload, path):
+    if path == METRICS:
+        engine = obj(payload.get("engine"))
+        common = fields(engine, CONFIG_COMMON)
+        native = extension("strata", engine, CONFIG_NATIVE)
+        hardware = fields(payload.get("hardware_static"), HARDWARE_INVENTORY)
+        if common or native["values"] or hardware:
+            return {"schema_version": 1, "backend_kind": "strata", "common": common,
+                    "native": native, "hardware": hardware}
+    elif path == TELEMETRY:
+        model, work = obj(payload.get("model")), obj(payload.get("work"))
+        common = fields(model, {"id": "identifier", "context": "count"})
+        common.update(fields(work, {"slots_requested": "count", "slots_effective": "count"}))
+        if common:
+            return {"schema_version": 1, "backend_kind": "strata", "common": common}
+    return None
+
+
+def config_revision(conn, session_id, endpoint, path, payload, collected, source_at):
+    config = observed_configuration(payload, path)
+    if config is None:
+        return None
+    serialized = encode(config)
+    source = "strata:" + path
+    previous = conn.execute(
+        """SELECT c.id,c.config_json FROM backend_config_snapshots c
+           JOIN backend_sessions b USING(session_id)
+           WHERE b.endpoint=? AND b.backend_kind='strata'
+             AND c.stage='engine_observed' AND c.source=?
+           ORDER BY c.id DESC LIMIT 1""", (endpoint, source)).fetchone()
+    if previous and previous[1] == serialized:
+        return previous[0]
+    return conn.execute(
+        """INSERT INTO backend_config_snapshots
+           (session_id,collected_at,source_at,stage,source,config_json)
+           VALUES (?,?,?,'engine_observed',?,?)""",
+        (session_id,collected,source_at,source,serialized)).lastrowid
+
+
+def record_activity(conn, endpoint, instance, server_epoch, scrape_id, payload):
+    activity = obj(payload.get("activity"))
+    events = activity.get("events")
+    last = number(activity.get("last_seq"), "count")
+    if instance is None or last is None or not isinstance(events, list) or len(events) > 32:
+        return None, None, None
+    sequences = [number(obj(item).get("seq"), "count") for item in events]
+    if (any(seq is None or seq < 1 or seq > last for seq in sequences)
+            or sequences != sorted(set(sequences))
+            or (sequences and sequences[-1] != last)):
+        return None, None, None
+    previous = conn.execute(
+        """SELECT MAX(s.activity_last_seq) FROM backend_native_scrapes s
+           JOIN backend_sessions b USING(session_id)
+           WHERE b.endpoint=? AND b.backend_kind='strata' AND s.instance_id=? AND s.id<>?""",
+        (endpoint, instance, scrape_id)).fetchone()[0]
+    first = sequences[0] if sequences else None
+    # Initial coverage is not an observed gap. Unknown / malformed rings are not zero.
+    gap = None if previous is None else max(0, (first if first is not None else last+1) - previous - 1)
+    if previous is not None and last < previous:
+        return None, None, None
+    if sequences:
+        internal_gap = sequences[-1] - sequences[0] + 1 - len(sequences)
+        gap = internal_gap if gap is None and internal_gap else (gap + internal_gap if gap is not None else None)
+    for item, seq in zip(events, sequences):
+        item = obj(item)
+        rid, at = native_id(item.get("request_id")), epoch(item.get("at"))
+        event = item.get("event")
+        if rid is None or at is None or event not in EVENT_KINDS:
+            continue
+        finish = item.get("outcome")
+        finish = finish if finish in FINISHES and event == "finished" else None
+        conn.execute(
+            """INSERT INTO backend_native_activity
+               (endpoint,backend_kind,instance_id,server_epoch,sequence,native_request_id,
+                event_type,source_epoch,source_at,outcome,first_scrape_id)
+               VALUES (?,'strata',?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(endpoint,backend_kind,instance_id,sequence) DO NOTHING""",
+            (endpoint,instance,server_epoch,seq,rid,event,at,iso(at),finish,scrape_id))
+    return first, last, gap
+
+
 class StorageLimit(Exception):
     """No implicit deletion: stop collection when the database reaches its budget."""
 
 
 def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms):
     """Atomic scrape + new native requests + S04 metric samples. No speculative join."""
-    metrics = path.startswith("/metrics")
+    metrics = path == METRICS
+    telemetry = path == TELEMETRY
     collected = utc_now()
     payload = obj(payload)
     engine = obj(payload.get("engine")) if metrics else {}
     totals = obj(payload.get("totals"))
-    server_epoch = epoch(totals.get("since") if metrics else payload.get("started"))
-    epoch_source = ("totals.since" if metrics else "status.started") if server_epoch is not None else None
-    source_at = iso(payload.get("time")) if metrics else None
-    model = identifier(engine.get("model") if metrics else payload.get("model"))
+    server_epoch = epoch(totals.get("since") if metrics or telemetry else payload.get("started"))
+    epoch_source = ("totals.since" if metrics or telemetry else "status.started") if server_epoch is not None else None
+    source_at = iso(payload.get("time" if metrics else "sampled_at")) if metrics or telemetry else None
+    instance = native_id(obj(payload.get("instance")).get("id")) if telemetry else None
+    model = identifier(engine.get("model") if metrics else
+                       obj(payload.get("model")).get("id") if telemetry else payload.get("model"))
     version = identifier(engine.get("version") if metrics else payload.get("engine"))
     gen = number(engine.get("gen"), "count")
     state = obj(payload.get("live")).get("state")
@@ -208,6 +347,22 @@ def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms
             (session_id, collected, path, source_at, server_epoch, epoch_source,
              model, version, gen, state, outcome, status, duration_ms, count, kept)
         ).lastrowid
+        if outcome in ("ok", "partial"):
+            revision = config_revision(conn, session_id, endpoint, path, payload, collected, source_at)
+            if telemetry:
+                quality = extension("strata", obj(payload.get("quality")), {
+                    "request_correlation": ("reported", "unavailable"),
+                    "batch_window_rows": ("reported", "unavailable"),
+                    "per_device": ("measured", "unavailable"),
+                })
+                first, last, gap = record_activity(conn, endpoint, instance, server_epoch, scrape_id, payload)
+                conn.execute("""UPDATE backend_native_scrapes
+                    SET instance_id=?,native_extension_json=?,config_snapshot_id=?,
+                        activity_first_seq=?,activity_last_seq=?,activity_gap=? WHERE id=?""",
+                    (instance,encode(quality),revision,first,last,gap,scrape_id))
+            elif revision is not None:
+                conn.execute("UPDATE backend_native_scrapes SET config_snapshot_id=? WHERE id=?",
+                             (revision,scrape_id))
         inserted = unidentified = 0
         if isinstance(history, list):
             unidentified = max(0, len(history) - MAX_HISTORY)
@@ -226,12 +381,13 @@ def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms
                 columns = ",".join(fields)
                 values = [number(item.get(k), REQUEST_FIELDS[k]) for k in fields]
                 args = (endpoint, server_epoch, rid, scrape_id, iso(item.get("time")),
-                        number(item.get("gen"), "count"), finish, *values)
+                        number(item.get("gen"), "count"), finish, *values,
+                        encode(extension("strata", item, REQUEST_EXTENSION)))
                 marks = ",".join("?" for _ in args)
                 inserted += conn.execute(
                     f"""INSERT INTO backend_native_requests
                         (endpoint,server_epoch,native_request_id,first_scrape_id,started_at,
-                         engine_generation,finish,{columns}) VALUES ({marks})
+                         engine_generation,finish,{columns},native_extension_json) VALUES ({marks})
                         ON CONFLICT(endpoint,server_epoch,native_request_id) DO NOTHING""", args
                 ).rowcount
             conn.execute("UPDATE backend_native_scrapes SET new_requests=?,unidentified_requests=? WHERE id=?",
@@ -242,7 +398,7 @@ def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms
                    (session_id,collected_at,source_at,metric_name,value,unit,source,method,native_scrape_id)
                    VALUES (?,?,?,?,?,?,?,?,?)""",
                 ((session_id, collected, at, name, value, unit, "strata:" + path, method, scrape_id)
-                 for name, value, unit, method, at in samples(payload, metrics))
+                 for name, value, unit, method, at in samples(payload, metrics, telemetry))
             )
     return inserted
 
@@ -270,7 +426,7 @@ class NativeCollector:
                 async with client.stream("GET", self.endpoint + path, headers=self.headers) as response:
                     status = response.status_code
                     if status != 200:
-                        outcome = "http_error"
+                        outcome = "unsupported" if path == TELEMETRY and status == 404 else "http_error"
                     else:
                         raw = bytearray()
                         async for chunk in response.aiter_bytes(chunk_size=65536):
@@ -291,6 +447,14 @@ class NativeCollector:
                                                 and isinstance(value.get("hardware"), dict)
                                                 and isinstance(value.get("live"), dict)
                                                 and isinstance(value.get("engine"), dict))
+                                elif path == TELEMETRY:
+                                    meaningful = (type(value.get("schema_version")) is int
+                                                  and value["schema_version"] == 1
+                                                  and value.get("source") == "server-v1"
+                                                  and isinstance(value.get("work"), dict))
+                                    complete = (meaningful and native_id(obj(value.get("instance")).get("id")) is not None
+                                                and epoch(value.get("sampled_at")) is not None
+                                                and epoch(obj(value.get("totals")).get("since")) is not None)
                                 else:
                                     meaningful = value.get("service") == "strata"
                                     complete = meaningful and epoch(value.get("started")) is not None
@@ -327,14 +491,14 @@ class NativeCollector:
 
     async def run(self, stop, *, report=None):
         """Sequential bounded scrapes; independent per-endpoint backoff; graceful stop."""
-        due = {path: 0.0 for path in PATHS}
+        due = {METRICS: 0.0, TELEMETRY: 0.0}
         failures = dict.fromkeys(PATHS, 0)
         previous = dict.fromkeys(PATHS)
         async with httpx.AsyncClient(transport=self.transport, trust_env=False,
                                      follow_redirects=False, timeout=self.timeout) as client:
             while not stop.is_set():
                 now = time.monotonic()
-                for path in PATHS:
+                for path in tuple(due):
                     if stop.is_set():
                         break
                     if now < due[path]:
@@ -347,6 +511,10 @@ class NativeCollector:
                     previous[path] = outcome
                     if outcome == "storage_limit":
                         return
+                    if path == TELEMETRY and outcome == "unsupported":
+                        del due[path]
+                        due[STATUS_PATH] = 0.0
+                        continue
                     failures[path] = 0 if outcome in ("ok", "partial") else min(failures[path] + 1, 5)
                     due[path] = time.monotonic() + min(3600, self.interval * 2**failures[path])
                 if stop.is_set():

@@ -19,7 +19,7 @@ from s05_review_telemetry import review_path
 
 ENDPOINT = "http://127.0.0.1:8080"
 KEY = "synthetic-native-key"
-METRICS, STATUS = PATHS
+METRICS, TELEMETRY, STATUS = PATHS
 
 
 def row(rid="abcdef012345", **values):
@@ -151,6 +151,8 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
             calls.append(request.url.path)
             if request.url.path == "/metrics":
                 return httpx.Response(503)
+            if request.url.path == TELEMETRY:
+                return httpx.Response(404)
             return httpx.Response(200, json={"service": "strata", "started": 1796200000})
         collector = NativeCollector(self.db, "a", ENDPOINT, {},
                                     transport=httpx.MockTransport(handler))
@@ -159,9 +161,9 @@ class S05Tests(unittest.IsolatedAsyncioTestCase):
             if path == STATUS:
                 stop.set()
         await asyncio.wait_for(collector.run(stop, report=report), timeout=2)
-        self.assertEqual(calls, ["/metrics", "/v1/status"])
+        self.assertEqual(calls, ["/metrics", "/v1/telemetry", "/v1/status"])
         self.assertEqual(self.query("SELECT outcome FROM backend_native_scrapes ORDER BY id"),
-                         [("http_error",), ("ok",)])
+                         [("http_error",), ("unsupported",), ("ok",)])
 
     async def test_storage_limit_stops_without_deleting(self):
         self.store(metrics([row()]))

@@ -178,7 +178,7 @@ def read_db_metadata(path: Path) -> dict | None:
                 "SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
     except sqlite3.Error as exc:
         raise SmokeFailure(f"Existing metrics DB cannot be read ({type(exc).__name__}).") from None
-    require(version in (9, 10, 11) and
+    require(version in (9, 10, 11, 12) and
             {"metrics_proxy_requests", "v_proxy_request_summary",
              "execution_runs", "serve_model_instances"}.issubset(names),
             "Existing metrics DB does not have the expected provenance schema/views.")

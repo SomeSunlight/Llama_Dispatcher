@@ -34,7 +34,7 @@ def review_path(root, name, resume):
         if not path.is_file() or path.stat().st_nlink != 1:
             raise ValueError("Missing or linked review database")
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
-            if conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+            if conn.execute("PRAGMA user_version").fetchone()[0] not in (11, SCHEMA_VERSION):
                 raise ValueError("Not an S05 review database")
             marker = conn.execute("SELECT name FROM s05_review_identity").fetchall()
             if marker != [(name,)]:
