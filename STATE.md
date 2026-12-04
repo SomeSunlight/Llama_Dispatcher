@@ -1,4 +1,4 @@
-# STATE — Llama Dispatcher (2026-12-02)
+# STATE — Llama Dispatcher (2026-12-04)
 
 > **Current accepted baseline and next gate.** This file is a concise operational snapshot, not a replacement for [PLAN.md](PLAN.md), [CONTEXT.md](CONTEXT.md) or the separately versioned instance configuration. Only accepted facts go here; future intentions are identified explicitly.
 
@@ -23,7 +23,7 @@
 ## Controls / next action
 
 - No service stop, restart, install/download, new model, key rotation, new model process, overwrite of either SQLite database, legacy code replacement, automatic merge or private Windows configuration edit was done for this documentation checkpoint.
-- **Next chat:** read root `CONTEXT.md`, this `STATE.md`, top of `PLAN.md` and [S05 #13](https://github.com/SomeSunlight/Llama_Dispatcher/issues/13). Work on an isolated review branch using mock native endpoints and synthetic DB fixtures; prepare a separate owner-controlled live read-only telemetry test without replacing the productive Dispatcher. Retain the staged historical source and S04 review copy. No productive migration, S07 cut-over or external updater experiments.
+- **Next action:** S05 technical review complete on owner direction; [PR #40](https://github.com/SomeSunlight/Llama_Dispatcher/pull/40) awaits explicit squash-merge and exact-head CI. Then close the accepted baseline and proceed with S06 #14 (backup/restore protection) before any productive schema-v12 cut-over. Retain the historical source, S04 copy and both isolated S05 DBs.
 
 
 ## S05 review candidate (not accepted)
@@ -53,3 +53,9 @@
 - Owner log `llama_dispatcher_06.log`: both endpoints succeeded on two polls. /metrics history 12 then 16, exactly 4 new on second poll. Same instance identity and activity seq 17..48 then 33..64, gap zero. Configuration references 2 and 3 unchanged within each source. Twelve lifecycle results, four complete proxy interval rows with zero recorded overlaps. A prior native request shows 2.103 s queue wait; one recent native request shows 21.093 s admission-to-first-token and 0.057 s first-to-finish. One proxy agent request took 21.851 s for two output tokens; cause unknown, no inferred native/proxy join. Two roles report 21 vs 61 prompt tokens for the synthetic request, not proof of an identical or differing prefix.
 - Corrected the observed 8 ms TTFT > observed_interval_s inconsistency by using perf_counter exclusively for both proxy timing paths (legacy starts at routed stream execution). Preserve first-byte/nonstream response definition and prior rows; no schema change. Regression assertions verify duration equals interval and TTFT within it. CI on new head required. Previous exact head 22e6741 [CI 47226607081](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/47226607081) green.
 - Remaining owner evidence: standalone DB version/integrity/restart dedup, short real Hermes alternation and optional parallel=2 disposition; no need to repeat integrated HTTP smoke. No production changes or merge.
+
+### S05 technical review closure (2026-12-04)
+
+- Owner considers the existing data sufficient and requests closing S05, without pursuing the unrelated NemoClaw lock or upgrading Hermes now. Integrated HTTP and SQL evidence above plus automated migration/restart-dedup and regression tests are sufficient for this review. The clock correction code head `5088eea762c40eb140c7494c5bc7a52261e4cd5d` passed [CI 47227751120](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/47227751120) on both platforms.
+- Explicit limitations: standalone resume success was reported, but final standalone integrity/dedup SQL output and the longer Hermes workload's telemetry were not provided. Owner did execute a real Hermes task; no measured cache/role-alternation result or parallel=2 qualification is claimed. Do not demand repeated smoke tests or treat unmeasured values as measured. Retain parallel=1; later workload observation and optional parallel=2 experiment are not S05 merge gates.
+- PR #40 remains unmerged; this closure is documentation only. Owner squash-merge and exact-head CI are the remaining publication gate. Then reconcile PLAN/STATE against the actual main SHA, and prepare S06 #14 (consistent SQLite backup and tested restore) as the next independent block. Do not migrate the productive DB before verified backup/restore; no service changes, NemoClaw work or further S05 coding now.

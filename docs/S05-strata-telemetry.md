@@ -1,15 +1,13 @@
 # S05 — engine-neutral telemetry foundation, first Strata adapter (#13)
 
-Review candidate, not live acceptance. S04 accepted at ee81597, documentary
+Technical review complete on owner direction (2026-12-04); isolated live acceptance evidence below, publication/production cut-over separate. S04 accepted at ee81597, documentary
 closure 9b3ede3. No productive database is opened by the review command.
 No engine, Dispatcher listener, Caddy change, calibration, Prometheus or
 Grafana service is started. No automatic merge.
 
 ## Refined target and acceptance (owner direction, 2026-12-03)
 
-**This section specifies the next revision, not already implemented behavior.**
-The existing implementation and historical review commands below describe the
-v11 candidate. Keep the successful parts; revise only what adds durable value.
+**Historical target (2026-12-03):** the refined contract is now implemented in v12; the v11 section below remains historical. The closure disposition below supersedes the earlier trial gates.
 The goal is a trustworthy telemetry foundation for real Hermes workflows, not
 a Strata tuning project or a universal monitoring platform.
 
@@ -328,8 +326,7 @@ new gap, unchanged configuration references, twelve lifecycle results
 and four completed proxy intervals. The observed 8 ms mixed-clock
 inconsistency is corrected in both proxy timing paths; prior rows stay
 unchanged. No need to repeat the HTTP smoke if regression CI passes.
-Remaining review: standalone DB version/integrity/restart dedup, real
-Hermes role alternation and optional parallel=2 disposition.
+Technical review closed per owner 2026-12-04. The final standalone integrity/dedup output and a measured Hermes role-alternation result were not supplied; further operational trials are deferred, not claimed as passed.
 
 ### 3. DataGrip review (read-only)
 
@@ -376,11 +373,33 @@ The standalone DB has no Dispatcher intervals; that is intentional.
 Review gaps and unknowns, not just row count; no duplicate identities.
 In the integrated DB expect successful test-client audit rows for both
 aliases and native scrapes; do not require exact native-to-proxy join.
-The actual real Hermes parallel=1 alternating workload and disposition of
-the optional parallel=2 trial follow separately, with no benchmark sweep.
+These queries remain available for optional later observation. The owner decided the existing evidence is sufficient. No further synthetic or live test is a merge gate; parallel=1 remains the operating reference. Role-alternation/cache measurements and the optional parallel=2 trial may be pursued later if justified.
 No production migration; rollback is to the untouched installation/DB,
 never downgrade v12 in place. The 512 MiB cap remains a safety limit,
 not a promise of six months retention; S06 will address backup/retention.
+
+## Technical review closure — 2026-12-04
+
+Owner considers the existing results sufficient and requests S05 closure.
+The actual integrated HTTP and SQL results are documented above. Final
+timing correction head `5088eea762c40eb140c7494c5bc7a52261e4cd5d`
+passed [CI 47227751120](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/47227751120)
+on Windows and Ubuntu. Standalone resume was reported successful; its final
+integrity/dedup query output and the longer Hermes task's measurements were
+not provided. Automated v11 migration, cross-session dedup, integrity and
+mock HTTP checks remain the evidence for those paths. Do not claim a
+separate completed live restart experiment or cache/parallel=2 benchmark.
+
+No further owner trial required for S05. Keep current parallel=1, model
+and engine settings. Real cache/role alternation and optional two-slot
+qualification are operational follow-ups, not acceptance conditions.
+The unrelated NemoClaw host-lock problem and new release are outside S05.
+
+Publication remains subject to explicit owner squash-merge and exact-head
+CI. Preserve the existing isolated review DBs. After merge, close the
+accepted baseline and proceed with S06 (#14), verified online SQLite backup
+and restore protection, before the separately authorized productive v12
+cut-over. No live DB migration, configuration change or new engine in this PR.
 
 ## Existing v11 source contract and evidence (historical implementation)
 
