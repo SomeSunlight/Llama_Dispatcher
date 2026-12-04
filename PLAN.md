@@ -1,3 +1,11 @@
+## S06 working block — [verified per-instance backup and restore #14](https://github.com/SomeSunlight/Llama_Dispatcher/issues/14)
+
+- [x] Reconcile accepted S05 baseline and review existing instance, migration and staging paths.
+- [ ] Implement online snapshot, provenance, isolated restore drill and explicit retention.
+- [ ] Provide opt-in, reviewed, bounded Git snapshot publication separate from private recovery files.
+- [ ] Exercise active writers, legacy and v12 recovery, failure and privacy boundaries. Document CI and one-command Speedy review.
+- [ ] Owner Speedy review, acceptance and squash merge. S07 follows acceptance.
+
 ## Active continuation — original S04–S10 plan, 2026-12-02 ([#34](https://github.com/SomeSunlight/Llama_Dispatcher/issues/34))
 
 **Decision:** Finish the original [multi-engine architecture epic #8](https://github.com/SomeSunlight/Llama_Dispatcher/issues/8) in its accepted gates, rather than replacing it with a new plan. Current `main` already contains S03 multi-client/dual-role [PR #30](https://github.com/SomeSunlight/Llama_Dispatcher/pull/30) (squash-merged 2026-11-07); matching AIW native-host [PR #45](https://github.com/SomeSunlight/ai-workstation/pull/45) and later security [PR #54](https://github.com/SomeSunlight/ai-workstation/pull/54) are merged. The owner reports both Windows working checkouts are clean `main` and uses the existing Strata + Dispatcher + Goose stack regularly; this documentation change did **not** inspect the host's running process revision. Previous sections below are **historical review checkpoints**, not still-open merge requests.
