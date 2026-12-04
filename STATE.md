@@ -19,13 +19,17 @@
 
 ## Open plan, without new architecture
 
-1. Complete the original gates, owner-reviewed in order: [S06 #14](https://github.com/SomeSunlight/Llama_Dispatcher/issues/14) consistent backup/snapshots and safe history reconciliation → [S07 #15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15) one-source-of-truth instance/ensemble compile-only LaunchPlan → [S08 #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16) owner-controlled AIW-supervised cut-over with `medium` thinking → [S09 #17](https://github.com/SomeSunlight/Llama_Dispatcher/issues/17) native Strata config/calibration handoff → [S10 #18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18) heterogeneous aliases/engines.
+1. Complete the original gates, owner-reviewed in order: [S06 #14](https://github.com/SomeSunlight/Llama_Dispatcher/issues/14) verified backup and restore (later additive history reconciliation separately reviewed) → [S07 #15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15) one-source-of-truth instance/ensemble compile-only LaunchPlan → [S08 #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16) owner-controlled AIW-supervised cut-over with `medium` thinking → [S09 #17](https://github.com/SomeSunlight/Llama_Dispatcher/issues/17) native Strata config/calibration handoff → [S10 #18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18) heterogeneous aliases/engines.
 2. **After the original roadmap stabilizes:** standalone approval-gated Strata updater [AIW #87](https://github.com/SomeSunlight/ai-workstation/issues/87); then [AIW #88](https://github.com/SomeSunlight/ai-workstation/issues/88) isolated Swift 1.5 evaluation. Published Strata supports Swift 1.5 as a separate **GGUF family**; the ~310 MB `nchapman` PEFT BF16 LoRA is *not verified* as loadable into the current quantized Qwen IQ3_S pack. Do not assume improved decoding tokens/s; the documented Swift advantage is fewer reasoning tokens / lower answer latency, subject to local A/B evaluation.
+
+## S06 verification checkpoint
+
+Local Linux/Python 3.12.16: 139 tests discovered, 138 passed, one PowerShell-only skip. Focused S06 coverage includes two synchronized WAL writers, v8/v12 row-by-row recovery and isolated queries, corruption and space/timeout failure, scoped pruning and cloned numeric SQL export. Windows CI runs the actual PowerShell entry point on a disposable v12 DB. See the review PR for exact-head CI and the separate owner workload gate.
 
 ## Controls / next action
 
 - No service stop, restart, install/download, new model, key rotation, new model process, overwrite of either SQLite database, legacy code replacement, automatic merge or private Windows configuration edit was done for this documentation checkpoint.
-- **Next action:** S06 (#14), verified online backup and isolated restore. Preserve the historical, S03 and review databases separately.
+- **Next action:** Run the [S06 Speedy PowerShell review](docs/S06-backup-restore.md) during normal Dispatcher use. S06 is a review candidate on `feature/s06-sqlite-online-backup`. Private full archives retain each historical, S03 and review DB separately. Pruning requires explicit apply; a separately approved Git snapshot contains only bounded numeric metrics. Owner acceptance and merge are pending. Next gate is S07 (#15).
 
 
 ## Historical S05 review checkpoints (superseded by acceptance above)
