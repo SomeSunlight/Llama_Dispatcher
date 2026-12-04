@@ -144,6 +144,8 @@ class ProxyCharacterization(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((logged["prompt_tokens"], logged["completion_tokens"]), (11, 5))
         self.assertEqual(logged["finish_reason"], "stop")
         self.assertIsNotNone(logged["ttft"])
+        self.assertEqual(logged["duration"], logged["request_finished_monotonic"] - logged["request_started_monotonic"])
+        self.assertTrue(0 <= logged["ttft"] <= logged["duration"])
         self.assertEqual(logged["client_params"]["temperature"], 0.9)
         self.assertEqual(logged["effective_params"]["temperature"], 0.2)
         self.assertEqual(logged["parameter_changes"]["model"]["source"], "alias_target")

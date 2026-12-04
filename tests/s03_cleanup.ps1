@@ -2,6 +2,13 @@
 # No inference, services, jobs or elevation used.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Check the shared one-shot runner parses on Windows without starting it.
+$tokens = $null
+$parseErrors = $null
+[System.Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $PSScriptRoot '../scripts/s03_speedy_smoke.ps1'),
+    [ref]$tokens, [ref]$parseErrors) | Out-Null
+if (@($parseErrors).Count -ne 0) { throw "Speedy smoke runner has PowerShell parse errors." }
 . (Join-Path $PSScriptRoot '../scripts/Filesystem.ps1')
 function Assert-True {
     param([bool]$Condition, [string]$Message)

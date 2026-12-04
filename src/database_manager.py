@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from pathlib import Path
 from contextlib import closing
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 12
 from typing import Any
 
 
@@ -70,11 +70,22 @@ class MetricsDatabase:
                             "backend_metric_samples", "v_engine_requests",
                             "v_engine_sessions", "v_engine_model_config",
                             "v_engine_lifecycle", "backend_config_snapshots",
-                            "v_engine_configuration", "v_engine_runs", "v_engine_inference_metrics"}
+                            "v_engine_configuration", "v_engine_runs", "v_engine_inference_metrics",
+                            "backend_native_scrapes", "backend_native_requests",
+                            "v_backend_native_requests", "v_backend_native_samples", "v_backend_native_scrapes",
+                            "backend_native_activity", "v_backend_native_lifecycle", "v_dispatcher_request_intervals",
+                            "v_backend_output_intervals", "v_backend_native_request_core"}
                 objects = {r[0] for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
                 )}
-                if not required <= objects:
+                sample_columns = {r[1] for r in conn.execute("PRAGMA table_info(backend_metric_samples)")}
+                native_columns = {r[1] for r in conn.execute("PRAGMA table_info(backend_native_scrapes)")}
+                request_columns = {r[1] for r in conn.execute("PRAGMA table_info(backend_native_requests)")}
+                interval_columns = {r[1] for r in conn.execute("PRAGMA table_info(backend_request_provenance)")}
+                if (not required <= objects or "native_scrape_id" not in sample_columns
+                        or not {"instance_id", "config_snapshot_id", "activity_gap"} <= native_columns
+                        or "native_extension_json" not in request_columns
+                        or not {"request_started_monotonic", "request_finished_monotonic"} <= interval_columns):
                     raise ValueError("Incomplete current SQLite provenance schema")
                 return
             self._execute_schema(conn, self.sql_file.read_text(encoding="utf-8"))
@@ -164,6 +175,34 @@ class MetricsDatabase:
             )
             self._execute_schema(
                 conn, Path(__file__).with_name("provenance_schema.sql").read_text(encoding="utf-8")
+            )
+            self._execute_schema(
+                conn, Path(__file__).with_name("native_telemetry_schema.sql").read_text(encoding="utf-8")
+            )
+            if "native_scrape_id" not in {r[1] for r in conn.execute("PRAGMA table_info(backend_metric_samples)")}:
+                conn.execute("ALTER TABLE backend_metric_samples ADD COLUMN native_scrape_id "
+                             "INTEGER REFERENCES backend_native_scrapes(id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_backend_samples_native_scrape "
+                         "ON backend_metric_samples(native_scrape_id)")
+            for table, additions in {
+                "backend_native_requests": {"native_extension_json": "TEXT"},
+                "backend_native_scrapes": {
+                    "instance_id": "TEXT", "native_extension_json": "TEXT",
+                    "config_snapshot_id": "INTEGER REFERENCES backend_config_snapshots(id)",
+                    "activity_first_seq": "INTEGER", "activity_last_seq": "INTEGER",
+                    "activity_gap": "INTEGER",
+                },
+                "backend_request_provenance": {
+                    "request_started_at": "TEXT", "request_finished_at": "TEXT",
+                    "request_started_monotonic": "REAL", "request_finished_monotonic": "REAL",
+                },
+            }.items():
+                present = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+                for column, sql_type in additions.items():
+                    if column not in present:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+            self._execute_schema(
+                conn, Path(__file__).with_name("telemetry_v12.sql").read_text(encoding="utf-8")
             )
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             if added:
@@ -488,6 +527,10 @@ class MetricsDatabase:
         resolved_policy: dict | None = None,
         upstream_status_code: int | None = None,
         outcome: str | None = None,
+        request_started_at: str | None = None,
+        request_finished_at: str | None = None,
+        request_started_monotonic: float | None = None,
+        request_finished_monotonic: float | None = None,
     ):
         """Log client intent, Dispatcher resolution, effective request, and response metrics."""
         with closing(sqlite3.connect(self.db_path)) as conn, conn:
@@ -532,8 +575,12 @@ class MetricsDatabase:
                 conn.execute(
                     """INSERT INTO backend_request_provenance (
                         request_id, session_id, received_at, policy_source,
-                        resolved_policy_json, upstream_status_code, outcome
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        resolved_policy_json, upstream_status_code, outcome,
+                        request_started_at, request_finished_at,
+                        request_started_monotonic, request_finished_monotonic
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (cur.lastrowid, sid, received_at, policy_source,
-                     self._optional_json(resolved_policy), upstream_status_code, outcome),
+                     self._optional_json(resolved_policy), upstream_status_code, outcome,
+                     request_started_at, request_finished_at,
+                     request_started_monotonic, request_finished_monotonic),
                 )

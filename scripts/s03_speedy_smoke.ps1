@@ -5,6 +5,7 @@
 [CmdletBinding()]
 param(
     [switch]$Inference,
+    [switch]$Telemetry,
     [string]$StrataUrl = "http://127.0.0.1:8080",
     [ValidateRange(1, 65535)][int]$DispatcherPort = 18001
 )
@@ -43,6 +44,8 @@ $previousClientConfig = [Environment]::GetEnvironmentVariable("DISPATCHER_CLIENT
 $previousSmokeToken = [Environment]::GetEnvironmentVariable("S03_SMOKE_CLIENT_TOKEN", "Process")
 $job = $null
 $passed = $false
+$instance = if ($Telemetry) { "S05_Integrated_" + [guid]::NewGuid().ToString("N") } else { "Speedy_S03_Test" }
+$db = Join-Path $repo "instances\$instance\data\metrics.db"
 
 try {
     if (-not $env:STRATA_NATIVE_KEY) {
@@ -72,9 +75,23 @@ try {
         id = "s03-smoke"; token_sha256 = $hash; policy = "enforce"
     }) } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $clientFile
 
+    $aliases = @{ agent = @{ model = $nativeId; parameters = @{ temperature = 0.2 } } }
+    if ($Telemetry) {
+        $aliases.agent.parameters.reasoning_effort = "none"
+        $aliases.sparringpartner = @{ model = $nativeId; parameters = @{ reasoning_effort = "high" } }
+        $instances = Join-Path $repo "instances"
+        $instanceRoot = Join-Path $instances $instance
+        if ((Test-Path -LiteralPath $instances) -and
+            ((Get-Item -LiteralPath $instances -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "S05 test instances root must not be redirected."
+        }
+        if (Get-Item -LiteralPath $instanceRoot -Force -ErrorAction SilentlyContinue) {
+            throw "S05 integrated review requires a new isolated instance."
+        }
+    }
     @{ schema_version = 1; endpoint = $StrataUrl.TrimEnd('/');
        credential_env = "STRATA_NATIVE_KEY";
-       aliases = @{ agent = @{ model = $nativeId; parameters = @{ temperature = 0.2 } } }
+       aliases = $aliases
     } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 $attachFile
 
     $existing = @(Get-NetTCPConnection -State Listen -LocalPort $DispatcherPort -ErrorAction SilentlyContinue)
@@ -85,13 +102,15 @@ try {
     Write-Host "[S03] Native model: $nativeId"
     Write-Host "[S03] Starting an isolated Dispatcher at $dispatcherUrl (Strata remains running)."
     $job = Start-Job -ScriptBlock {
-        param($checkout, $attach, $clients, $key, $port)
+        param($checkout, $attach, $clients, $key, $port, $instanceName, $enableTelemetry)
         $env:DISPATCHER_CLIENT_CONFIG = $clients
         $env:STRATA_NATIVE_KEY = $key
         Set-Location $checkout
-        & uv run --frozen python src/dispatcher.py serve `
-            --instance Speedy_S03_Test --api-port $port --strata-config $attach
-    } -ArgumentList $repo, $attachFile, $clientFile, $env:STRATA_NATIVE_KEY, $DispatcherPort
+        $runArgs = @("run", "--frozen", "python", "src/dispatcher.py", "serve",
+            "--instance", $instanceName, "--api-port", $port, "--strata-config", $attach)
+        if ($enableTelemetry) { $runArgs += "--strata-telemetry" }
+        & uv @runArgs
+    } -ArgumentList $repo, $attachFile, $clientFile, $env:STRATA_NATIVE_KEY, $DispatcherPort, $instance, ([bool]$Telemetry)
 
     $ready = $false
     for ($i = 0; $i -lt 25; $i++) {
@@ -114,7 +133,6 @@ try {
     $smokeArgs = @("run", "--frozen", "python", "scripts/s03_live_smoke.py",
                    "--base-url", $dispatcherUrl, "--alias", "agent")
     if ($Inference) {
-        $db = Join-Path $repo "instances\Speedy_S03_Test\data\metrics.db"
         $smokeArgs += @("--inference", "--client-id", "s03-smoke",
                         "--db", $db, "--report", $report)
     }
@@ -124,6 +142,19 @@ try {
         & uv @smokeArgs
         if ($LASTEXITCODE -ne 0) {
             throw "S03 smoke runner failed with exit code $LASTEXITCODE."
+        }
+        if ($Telemetry) {
+            # The test aliases are deliberately independent of productive policy.
+            $roleArgs = @("run", "--frozen", "python", "scripts/s03_live_smoke.py",
+                "--base-url", $dispatcherUrl, "--alias", "sparringpartner")
+            if ($Inference) {
+                $roleArgs += @("--inference", "--client-id", "s03-smoke", "--db", $db)
+            }
+            & uv @roleArgs
+            if ($LASTEXITCODE -ne 0) { throw "S05 sparringpartner smoke failed." }
+            # Allow the ordinary 60-second collector cadence to capture settled requests.
+            if ($Inference) { Start-Sleep -Seconds 65 }
+            Write-Host "[S05] Isolated integrated review database: $db"
         }
     }
     finally { Pop-Location }

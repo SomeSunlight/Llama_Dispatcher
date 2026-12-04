@@ -1657,7 +1657,6 @@ async def proxy_to_llama(path: str, request: Request):
     # This is still *only* the legacy managed llama.cpp route, never an attach.
     backend = getattr(orchestrator, "backend", LEGACY_LLAMA_BACKEND)
     target_url = backend.legacy_endpoint(orchestrator._proxy_target_port).v1_url(path)
-    start = time.monotonic()
     from database_manager import _now_local
     received_at = _now_local()
     request_run_id = orchestrator._active_run_id
@@ -1672,6 +1671,9 @@ async def proxy_to_llama(path: str, request: Request):
 
     async def _stream_and_log():
         nonlocal upstream_status, outcome
+        from datetime import datetime, timezone
+        interval_start = time.perf_counter()
+        interval_started_at = datetime.now(timezone.utc).isoformat()
         first_chunk = True
         non_stream_buf = bytearray()
         try:
@@ -1684,7 +1686,7 @@ async def proxy_to_llama(path: str, request: Request):
                     upstream_status = resp.status_code
                     async for chunk in resp.aiter_bytes():
                         if first_chunk:
-                            stats["ttft"] = time.monotonic() - start
+                            stats["ttft"] = time.perf_counter() - interval_start
                             first_chunk = False
                         if is_stream:
                             # SSE-Zeilen nach usage/finish_reason durchsuchen
@@ -1714,6 +1716,8 @@ async def proxy_to_llama(path: str, request: Request):
                 except (json.JSONDecodeError, ValueError):
                     pass
             # Always log – even on client disconnect (finally always runs)
+            interval_finish = time.perf_counter()
+            interval_finished_at = datetime.now(timezone.utc).isoformat()
             try:
                 orchestrator.db.insert_proxy_request(
                     run_id=request_run_id,
@@ -1737,7 +1741,7 @@ async def proxy_to_llama(path: str, request: Request):
                     prompt_tokens=stats.get("prompt_tokens"),
                     completion_tokens=stats.get("completion_tokens"),
                     finish_reason=stats.get("finish_reason"),
-                    duration=time.monotonic() - start,
+                    duration=interval_finish - interval_start,
                     ttft=stats.get("ttft"),
                     status_code=stats.get("status_code", 200),
                     injected_params=injected_json,
@@ -1748,6 +1752,8 @@ async def proxy_to_llama(path: str, request: Request):
                     resolved_policy=policy_snapshot,
                     upstream_status_code=upstream_status,
                     outcome=outcome,
+                    request_started_at=interval_started_at, request_finished_at=interval_finished_at,
+                    request_started_monotonic=interval_start, request_finished_monotonic=interval_finish,
                 )
             except Exception:
                 print("[PROXY] Unable to record request audit.")
@@ -2017,7 +2023,12 @@ def main():
         help="Only compile ensemble/profile to llama.cpp INI and display the start command.",
     )
 
+    parser.add_argument("--strata-telemetry", action="store_true",
+                        help="Opt in to native read-only telemetry (60-second polling).")
+
     args, unknown = parser.parse_known_args()
+    if args.strata_telemetry and not (args.mode == "serve" and args.strata_config):
+        parser.error("--strata-telemetry requires serve --strata-config")
     overrides = parse_cli_overrides(unknown)
     try:
         CLIENT_SECURITY = load_client_security()
@@ -2078,9 +2089,23 @@ def main():
         async def attach_lifespan(app: FastAPI):
             install_quiet_health_logging()
             attached.register_session(orchestrator.db)
+            stop = asyncio.Event()
+            telemetry_task = None
+            if args.strata_telemetry:
+                from strata_telemetry import NativeCollector
+                collector = NativeCollector(orchestrator.db, attached.session_id,
+                                            attached.endpoint.base_url, attached.headers(),
+                                            transport=attached.transport)
+                telemetry_task = asyncio.create_task(collector.run(stop))
             try:
                 yield
             finally:
+                stop.set()
+                if telemetry_task is not None:
+                    try:
+                        await telemetry_task
+                    except Exception:
+                        print("[STRATA] Native telemetry collector stopped with an error.")
                 orchestrator.is_running = False  # No external service operation.
                 try:
                     orchestrator.db.record_backend_event(attached.session_id, "attachment_closed")

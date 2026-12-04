@@ -72,7 +72,7 @@ def last_rowid(db_file: Path) -> int:
     try:
         with closing(sqlite3.connect(db_file.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
             db.execute("PRAGMA query_only = ON")
-            require(db.execute("PRAGMA user_version").fetchone()[0] in (9, 10),
+            require(db.execute("PRAGMA user_version").fetchone()[0] in (9, 10, 11, 12),
                     "Expected Dispatcher SQLite schema v9/v10.")
             return int(db.execute("SELECT COALESCE(MAX(rowid),0) FROM metrics_proxy_requests").fetchone()[0])
     except sqlite3.Error:

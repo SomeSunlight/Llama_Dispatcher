@@ -210,7 +210,9 @@ class StrataBackend:
 
     async def proxy(self, path: str, request: Any, db: Any):
         """Preflight upstream headers/status before returning streaming body."""
+        import asyncio
         import time
+        from datetime import datetime, timezone
         from fastapi.responses import JSONResponse, Response, StreamingResponse
         from dispatcher_core import (
             _extract_response_stats, _extract_thinking, _parameter_changes,
@@ -241,7 +243,8 @@ class StrataBackend:
         is_stream = forwarded.get("stream") is True
         client_model = body.get("model")
         client_id = getattr(request.state, "client_id", None)
-        start = time.monotonic()
+        interval_start = time.perf_counter()
+        request_started_at = datetime.now(timezone.utc).isoformat()
         from database_manager import _now_local
         received_at = _now_local()
         upstream_status = None
@@ -251,7 +254,15 @@ class StrataBackend:
             "ttft": None, "status_code": 503,
         }
 
+        audited = False
+
         def audit() -> None:
+            nonlocal audited
+            if audited:
+                return
+            audited = True
+            interval_finish = time.perf_counter()
+            finished_at = datetime.now(timezone.utc).isoformat()
             # Attached does not claim a Dispatcher-launched execution_run.
             try:
                 self.register_session(db)
@@ -276,7 +287,7 @@ class StrataBackend:
                     prompt_tokens=stats["prompt_tokens"],
                     completion_tokens=stats["completion_tokens"],
                     finish_reason=stats["finish_reason"],
-                    duration=time.monotonic() - start, ttft=stats["ttft"],
+                    duration=interval_finish - interval_start, ttft=stats["ttft"],
                     status_code=stats["status_code"],
                     injected_params=json.dumps(injected_safe, sort_keys=True)
                     if injected_safe else None,
@@ -286,6 +297,8 @@ class StrataBackend:
                     resolved_policy=_request_params_snapshot(self.sampling[client_model]),
                     upstream_status_code=upstream_status,
                     outcome=outcome,
+                    request_started_at=request_started_at, request_finished_at=finished_at,
+                    request_started_monotonic=interval_start, request_finished_monotonic=interval_finish,
                 )
             except Exception:
                 # Do not echo exceptions potentially containing private response data.
@@ -300,6 +313,12 @@ class StrataBackend:
             upstream = await client.send(outgoing, stream=True)
             stats["status_code"] = upstream.status_code
             upstream_status = upstream.status_code
+        except asyncio.CancelledError:
+            try:
+                await client.aclose()
+            finally:
+                audit()
+            raise
         except httpx.RequestError:
             outcome = "transport_error"
             await client.aclose()
@@ -324,7 +343,7 @@ class StrataBackend:
             try:
                 raw = await upstream.aread()
                 if raw:
-                    stats["ttft"] = time.monotonic() - start
+                    stats["ttft"] = time.perf_counter() - interval_start
                 if not is_stream:
                     try:
                         _extract_response_stats(json.loads(raw), stats)
@@ -353,7 +372,7 @@ class StrataBackend:
             try:
                 async for chunk in upstream.aiter_raw():
                     if stats["ttft"] is None:
-                        stats["ttft"] = time.monotonic() - start
+                        stats["ttft"] = time.perf_counter() - interval_start
                     pending.extend(chunk)
                     if len(pending) > 1048576:
                         pending.clear()

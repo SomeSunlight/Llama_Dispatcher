@@ -256,7 +256,7 @@ class ProxyAndSchemaTests(unittest.IsolatedAsyncioTestCase):
                 client_id="goose", policy_mode="enforce",
             )
             with closing(sqlite3.connect(path)) as con:
-                self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 10)
+                self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 12)
                 self.assertEqual(con.execute(
                     "SELECT client_id,policy_mode FROM metrics_proxy_requests ORDER BY id"
                 ).fetchall(), [(None, None), ("goose", "enforce")])
