@@ -24,7 +24,7 @@
 
 ## S06 verification checkpoint
 
-Local Linux/Python 3.12.16: 139 tests discovered, 138 passed, one PowerShell-only skip. Focused S06 coverage includes two synchronized WAL writers, v8/v12 row-by-row recovery and isolated queries, corruption and space/timeout failure, scoped pruning and cloned numeric SQL export. Windows CI runs the actual PowerShell entry point on a disposable v12 DB. See the review PR for exact-head CI and the separate owner workload gate.
+Local Linux/Python 3.12.16: 139 tests discovered, 138 passed, one PowerShell-only skip. Focused S06 coverage includes two synchronized WAL writers, v8/v12 row-by-row recovery and isolated queries, corruption and space/timeout failure, scoped pruning and cloned numeric SQL export. On [CI at `92530a2`](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/47449641158), all 139 tests passed on Ubuntu and 138 passed with one platform skip on Windows. The actual PowerShell entry point passed on both. Ubuntu then identified stale generated copies of the README and operator guide. The pinned ContextCanon compiler rebuilt the affected package and checked all nodes. The review PR records final-head CI and the separate owner workload gate.
 
 ## Controls / next action
 
