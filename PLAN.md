@@ -1,8 +1,8 @@
 ## S06 working block — [verified per-instance backup and restore #14](https://github.com/SomeSunlight/Llama_Dispatcher/issues/14)
 
 - [x] Reconcile accepted S05 baseline and review existing instance, migration and staging paths.
-- [ ] Implement online snapshot, provenance, isolated restore drill and explicit retention.
-- [ ] Provide opt-in, reviewed, bounded Git snapshot publication separate from private recovery files.
+- [x] Implement online snapshot, provenance, isolated restore drill and explicit retention.
+- [x] Provide opt-in, reviewed, bounded Git snapshot publication separate from private recovery files.
 - [ ] Exercise active writers, legacy and v12 recovery, failure and privacy boundaries. Document CI and one-command Speedy review.
 - [ ] Owner Speedy review, acceptance and squash merge. S07 follows acceptance.
 

@@ -93,3 +93,18 @@ def private_test_directory():
         if not removed_or_fileless:
             print(f"S02 WARNING: temporary test files remain locked at {root}; "
                   "remove them when Windows releases the handles.", file=sys.stderr)
+
+
+def remove_empty_owned(path: Path) -> None:
+    """Only remove an empty directory. Leave a persistently locked empty shell."""
+    for delay in DELAYS:
+        time.sleep(delay)
+        try:
+            path.rmdir()
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if any(path.iterdir()):
+                raise
+    print(f"Empty temporary directory still locked: {path}", file=sys.stderr)
