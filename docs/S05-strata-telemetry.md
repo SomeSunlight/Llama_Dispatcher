@@ -395,11 +395,7 @@ and engine settings. Real cache/role alternation and optional two-slot
 qualification are operational follow-ups, not acceptance conditions.
 The unrelated NemoClaw host-lock problem and new release are outside S05.
 
-Publication remains subject to explicit owner squash-merge and exact-head
-CI. Preserve the existing isolated review DBs. After merge, close the
-accepted baseline and proceed with S06 (#14), verified online SQLite backup
-and restore protection, before the separately authorized productive v12
-cut-over. No live DB migration, configuration change or new engine in this PR.
+Owner accepted schema v12 and the Strata integration on Speedy. PR #40 was squash-merged as `384e3fa`; #13 is closed. Parallel 1 remains the reference. The [two-slot workload](https://github.com/SomeSunlight/Llama_Dispatcher/pull/40#issuecomment-7426857234) and [corrected scrape export](https://github.com/SomeSunlight/Llama_Dispatcher/pull/40#issuecomment-7426999724) complete the evidence. Inference integrity is tracked independently in #41. Preserve the isolated review DBs. S06 precedes any productive cut-over.
 
 ## Existing v11 source contract and evidence (historical implementation)
 
