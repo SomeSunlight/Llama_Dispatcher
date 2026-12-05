@@ -22,13 +22,13 @@
 1. Complete the original gates, owner-reviewed in order: [S07 #15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15) one-source-of-truth instance/ensemble compile-only LaunchPlan → [S08 #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16) owner-controlled AIW-supervised cut-over with `medium` thinking → [S09 #17](https://github.com/SomeSunlight/Llama_Dispatcher/issues/17) native Strata config/calibration handoff → [S10 #18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18) heterogeneous aliases/engines.
 2. **After the original roadmap stabilizes:** standalone approval-gated Strata updater [AIW #87](https://github.com/SomeSunlight/ai-workstation/issues/87); then [AIW #88](https://github.com/SomeSunlight/ai-workstation/issues/88) isolated Swift 1.5 evaluation. Published Strata supports Swift 1.5 as a separate **GGUF family**; the ~310 MB `nchapman` PEFT BF16 LoRA is *not verified* as loadable into the current quantized Qwen IQ3_S pack. Do not assume improved decoding tokens/s; the documented Swift advantage is fewer reasoning tokens / lower answer latency, subject to local A/B evaluation.
 
-## S07 compile-only review candidate
+## S07 Speedy review complete (2026-12-05)
 
 The [S07 owner procedure](docs/S07-launch-plan.md) compiles the staged instance into a single native service and two logical aliases. The new plan retains the installed setup-generated Strata options by file reference and digest. The review checks the installed terminal, resources, generated attach projection and AIW declaration offline. The running host, effective capabilities and final Services cut-over remain owner gates.
 
 The first Speedy review stopped at the MTP path check. The compiler and its fixture incorrectly treated Qwen Flash-Next's native runtime directory as a regular file. The corrected check accepts the setup directory and leaves drafter selection to Strata.
 
-The owner reran the corrected review on Speedy. Both artifacts reproduced, the installed S03 endpoint and role policy matched, and the terminal reported by the compiler was 0.2.24 with 131072 configured context and vision resources present. Only the extra AIW startup arguments triggered review. Their identities were withheld by the first diagnostic. The updated comparison reports known option names and their side while keeping argument values private. The next owner run identified a single AIW-only argument, `--parallel`. The owner recalls the earlier two-slot trial. The actual argument value and the live effective slot count were absent from the output. The current Speedy example explicitly requests one slot for the accepted reference. The offline check now compares the bounded slot counts and retains a review difference if AIW still requests two.
+The owner completed the [offline review](docs/S07-launch-plan.md) on code head `9455e8c`. Both artifacts reproduced. The installed S03 endpoint and both role policies matched. The compiler identified terminal 0.2.24, a configured context of 131072 tokens and the required vision resources. The sole review item was `--parallel (AIW: 2, plan: 1)`. The owner confirmed this expected difference between the two-slot trial and the one-slot reference. These values describe the two startup declarations. Effective slots in the running engine were outside the offline review.
 
 Local Linux verification discovered 157 tests, with 156 passing and one PowerShell-only skip. Fourteen S07 tests cover the golden contract, installed-layout fixtures, precedence, artifact and version errors, legacy compatibility, secret exclusion, deterministic snapshots, source drift and the owner runner. Exact-head CI is recorded in the review PR.
 
@@ -45,7 +45,7 @@ Combined-history extension verified locally on Linux: 143 tests discovered, 142 
 ## Controls / next action
 
 - No service stop, restart, install/download, new model, key rotation, new model process, overwrite of either SQLite database, legacy code replacement, automatic merge or private Windows configuration edit was done for this documentation checkpoint.
-- **Next action:** Owner runs the [S07 offline Speedy comparison](docs/S07-launch-plan.md) for #15. Keep the accepted dual-role attach bridge in operation until the independently reviewed S08 cut-over.
+- **Next action:** Owner squash-merge of [PR #43](https://github.com/SomeSunlight/Llama_Dispatcher/pull/43) after exact-head CI. Record the merged baseline before starting the separate S08 cut-over review.
 
 
 ## Historical S05 review checkpoints (superseded by acceptance above)

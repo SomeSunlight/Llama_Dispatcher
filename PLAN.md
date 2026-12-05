@@ -6,7 +6,8 @@
 - [x] Correct and regression-test the native Qwen MTP directory check reported by the owner.
 - [x] Record the successful Speedy snapshot and S03 match. Report known mismatched AIW startup options by name and side with private values withheld.
 - [x] Make Speedy's Parallel 1 reference explicit and compare it with the AIW slot request, including the prior Parallel 2 trial.
-- [ ] Owner reviews the plan against Speedy. S08 execution and production configuration changes require a separate gate.
+- [x] Owner completed the offline Speedy review on code head `9455e8c`. The sole difference was the AIW trial requesting two slots and the reference plan requesting one.
+- [ ] Owner squash-merges [PR #43](https://github.com/SomeSunlight/Llama_Dispatcher/pull/43) after exact-head CI. Record the resulting main commit before opening S08.
 
 ## S06 accepted block — [verified per-instance backup and restore #14](https://github.com/SomeSunlight/Llama_Dispatcher/issues/14)
 
