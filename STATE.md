@@ -28,7 +28,9 @@ The [S07 owner procedure](docs/S07-launch-plan.md) compiles the staged instance 
 
 The first Speedy review stopped at the MTP path check. The compiler and its fixture incorrectly treated Qwen Flash-Next's native runtime directory as a regular file. The corrected check accepts the setup directory and leaves drafter selection to Strata.
 
-Local Linux verification discovered 154 tests, with 153 passing and one PowerShell-only skip. Eleven S07 tests cover the golden contract, installed-layout fixtures, precedence, artifact and version errors, legacy compatibility, secret exclusion, deterministic snapshots, source drift and the owner runner. Exact-head CI is recorded in the review PR. Speedy comparison is pending.
+The owner reran the corrected review on Speedy. Both artifacts reproduced, the installed S03 endpoint and role policy matched, and the terminal reported by the compiler was 0.2.24 with 131072 configured context and vision resources present. Only the extra AIW startup arguments triggered review. Their identities were withheld by the first diagnostic. The updated comparison reports known option names and their side while keeping argument values private. The owner's follow-up on that difference remains open.
+
+Local Linux verification discovered 155 tests, with 154 passing and one PowerShell-only skip. Twelve S07 tests cover the golden contract, installed-layout fixtures, precedence, artifact and version errors, legacy compatibility, secret exclusion, deterministic snapshots, source drift and the owner runner. Exact-head CI is recorded in the review PR.
 
 ## Accepted S06 backup and isolated history review
 

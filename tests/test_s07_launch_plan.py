@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from launch_plan import compile_plan, encoded, main, PlanError, publish
-from s07_speedy_review import run
+from s07_speedy_review import host_comparison, run
 from strata_attach import StrataBackend
 
 MODEL = "qwen3.8-flash-next-iq3_s"
@@ -308,6 +308,28 @@ class LaunchPlanTests(unittest.TestCase):
         self.ensemble.write_text(original)
         self.engine.write_text(self.engine.read_text().replace("127.0.0.1", SECRET + "@127.0.0.1"))
         self.assertEqual(2, self.cli()[0])
+
+    def test_host_diagnostic_reports_only_public_option_names(self):
+        service = self.compile()["plan.json"]["services"]["strata"]
+        service["argv"].append("--offline")
+        host = self.root / "host.json"
+        actual = dict(working_directory=service["cwd"], executable=service["argv"][0],
+                      arguments=service["argv"][1:], environment=dict.fromkeys(service["env_refs"], SECRET))
+        args = actual["arguments"]
+        # argparse accepts both spellings of a valued option. Compare them equally.
+        port = args.index("--port")
+        args[port:port + 2] = ["--port=" + args[port + 1]]
+        host.write_bytes(encoded({"services": {"strata": actual}}))
+        self.assertEqual([], host_comparison(host, service))
+        args.remove("--offline")
+        args.extend(["--parallel=2", "--api-key", "--lazy", "--api-monitor", "--api-monitor",
+                     "--before-load=" + SECRET, "--" + SECRET + "=" + SECRET, SECRET])
+        host.write_bytes(encoded({"services": {"strata": actual}}))
+        self.assertCountEqual(host_comparison(host, service), [
+            "AIW only: --parallel", "AIW only: --api-key", "AIW only: --api-monitor (x2)",
+            "AIW only: --before-load", "AIW only: unrecognized argument (withheld) (x2)",
+            "plan only: --offline",
+        ])
 
     def test_owner_runner_compares_installed_declarations(self):
         b = self.compile()

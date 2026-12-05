@@ -11,8 +11,21 @@ from tempfile import mkdtemp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from launch_plan import compile_plan, encoded, publish, PlanError
+from launch_plan import SERVER_SWITCHES, compile_plan, encoded, publish, PlanError
 from strata_attach import StrataConfigurationError
+
+
+# Additional public serve/server.py option names in terminal 0.2.24. These are
+# diagnostic labels only. Never copy private host arguments into launch intent.
+HOST_SWITCHES = SERVER_SWITCHES | {
+    "--batch-telemetry", "--no-batch-telemetry", "--no-api-key", "--open", "--script-cycle",
+}
+HOST_VALUE_OPTIONS = {
+    "--api-key", "--batch-groups", "--before-load", "--gpu", "--idle-unload", "--max-queue",
+    "--mcp-config", "--min-free-vram-mib", "--owner-fd", "--parallel", "--queue-timeout",
+    "--ready-file", "--replicas", "--script", "--script-delay", "--shutdown-timeout",
+    "--slot-save-path", "--split-serve", "--tokenizer",
+}
 
 
 def host_comparison(filename, service):
@@ -35,16 +48,23 @@ def host_comparison(filename, service):
     # Order of independent server options is immaterial. Omitting --host uses native config.host.
     opts = dict(zip(argv[2:10:2], argv[3:10:2]))
     seen = {}
-    switches = []
-    i = 1
-    while i < len(args):
-        flag = args[i]
-        if flag in opts and i + 1 < len(args) and flag not in seen:
-            seen[flag] = args[i + 1]
-            i += 2
+    host_options = Counter()
+    remaining = iter(args[1:])
+    for token in remaining:
+        flag, equals, value = token.partition("=")
+        if flag in opts or flag in HOST_VALUE_OPTIONS:
+            if not equals:
+                value = next(remaining, None)
+            if flag in opts:
+                if flag in seen or value is None:
+                    differences.append(f"duplicate or incomplete {flag}")
+                seen[flag] = value or ""
+            else:
+                host_options[flag] += 1
+        elif token in HOST_SWITCHES:
+            host_options[token] += 1
         else:
-            switches.append(flag)
-            i += 1
+            host_options["unrecognized argument (withheld)"] += 1
     cfg = json.loads(Path(opts["--config"]).read_text(encoding="utf-8-sig"))
     if seen.get("--host", cfg.get("host") or "127.0.0.1") != opts["--host"]:
         differences.append("listen host")
@@ -54,8 +74,10 @@ def host_comparison(filename, service):
         differences.append("server engine")
     if not same_path(Path(actual["working_directory"]) / seen.get("--config", ""), opts["--config"]):
         differences.append("native config")
-    if Counter(switches) != Counter(argv[10:]):
-        differences.append("additional startup options (values withheld)")
+    plan_options = Counter(argv[10:])  # the compiler permits only named switches here
+    for label, extra in (("AIW only", host_options - plan_options), ("plan only", plan_options - host_options)):
+        for name, count in sorted(extra.items()):
+            differences.append(f"{label}: {name}" + (f" (x{count})" if count > 1 else ""))
     actual_refs = set(actual.get("environment", {})) | set(actual.get("secret_environment", {}))
     if actual_refs != set(service["env_refs"]):
         differences.append("supervisor environment bindings (values withheld)")

@@ -19,6 +19,14 @@ import yaml
 from strata_attach import StrataBackend, StrataConfigurationError
 
 ROOT = Path(__file__).resolve().parents[1]
+SERVER_SWITCHES = {
+    "--api-monitor",
+    "--lazy",
+    "--offline",
+    "--strict-model",
+    "--fit-max-tokens",
+    "--no-fit-max-tokens",
+}
 
 
 class PlanError(ValueError):
@@ -266,17 +274,9 @@ def native_service(engine, profile, engine_root, data_root, model_root):
         str(url.port),
     ]
     switches = engine.get("server_switches", [])
-    supported = {
-        "--api-monitor",
-        "--lazy",
-        "--offline",
-        "--strict-model",
-        "--fit-max-tokens",
-        "--no-fit-max-tokens",
-    }
     require(
         isinstance(switches, list)
-        and all(isinstance(s, str) and s in supported for s in switches)
+        and all(isinstance(s, str) and s in SERVER_SWITCHES for s in switches)
         and len(set(switches)) == len(switches)
         and not {"--fit-max-tokens", "--no-fit-max-tokens"} <= set(switches),
         "Unsupported, duplicate or conflicting native server switch.",

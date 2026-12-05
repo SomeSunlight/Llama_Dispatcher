@@ -4,6 +4,7 @@
 - [x] Compile versioned instance, engine, profile and ensemble inputs into a validated single-service plan and S03 attach projection. Keep the historical llama.cpp ensemble distinct.
 - [x] Verify deterministic preview, protected snapshots, source drift, version/capability checks, private-field exclusion and compatibility. Prepare the [offline Speedy review](docs/S07-launch-plan.md).
 - [x] Correct and regression-test the native Qwen MTP directory check reported by the owner.
+- [x] Record the successful Speedy snapshot and S03 match. Report known mismatched AIW startup options by name and side with private values withheld.
 - [ ] Owner reviews the plan against Speedy. S08 execution and production configuration changes require a separate gate.
 
 ## S06 accepted block — [verified per-instance backup and restore #14](https://github.com/SomeSunlight/Llama_Dispatcher/issues/14)

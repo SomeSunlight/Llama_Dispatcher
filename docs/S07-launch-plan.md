@@ -43,7 +43,7 @@ the runner to select a different existing layout. The default Windows terminal i
 | `[PASS]` plus `[REVIEW]`, exit 1 | Compilation passed. The named local declaration differs or was unavailable. Review the reported category before accepting S07. |
 | `[FAIL]`, exit 2 | Compilation or validation failed. Review the missing input or incompatible declaration. |
 
-Share the status lines if a comparison needs investigation. Keep the native JSON, AIW
+If the host comparison reports `AIW only` or `plan only`, the named option appears on that side. Repeated occurrences are counted. Unknown arguments are redacted. Share just the `[REVIEW]` line to classify the difference before changing any declaration. Keep the native JSON, AIW
 configuration, generated files and machine paths local. No service restart, database
 access, inference call, environment change or key is needed. To leave the review, return
 to the previous test-checkout revision with `git switch -`. The printed review directory
