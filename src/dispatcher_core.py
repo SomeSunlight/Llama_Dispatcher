@@ -1994,7 +1994,7 @@ def parse_cli_overrides(unknown_args: list) -> dict:
     return overrides
 
 
-def main():
+def main(*, verified_backend=None):
     global orchestrator, DATA_DIR, PROFILES_DIR, ENSEMBLES_DIR, CLIENT_SECURITY
 
     parser = argparse.ArgumentParser(description="Llama Orchestrator (Compiler & Dispatcher)",
@@ -2090,7 +2090,7 @@ def main():
         if not CLIENT_SECURITY.enabled:
             sys.exit("[ERROR] Strata attach requires authenticated clients (DISPATCHER_CLIENT_CONFIG).")
         try:
-            attached = StrataBackend.from_file(args.strata_config)
+            attached = verified_backend or StrataBackend.from_file(args.strata_config)
         except StrataConfigurationError as exc:
             sys.exit(f"[ERROR] Strata attach: {exc}")
         orchestrator.strata_attach = attached
@@ -2110,7 +2110,8 @@ def main():
                 from strata_telemetry import NativeCollector
                 collector = NativeCollector(orchestrator.db, attached.session_id,
                                             attached.endpoint.base_url, attached.headers(),
-                                            transport=attached.transport)
+                                            transport=attached.transport,
+                                            request_hooks=attached.request_hooks)
                 telemetry_task = asyncio.create_task(collector.run(stop))
             try:
                 yield

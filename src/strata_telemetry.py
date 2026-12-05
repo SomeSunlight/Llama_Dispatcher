@@ -415,11 +415,12 @@ def record(db, session_id, endpoint, path, payload, outcome, status, duration_ms
 
 class NativeCollector:
     def __init__(self, db, session_id, endpoint, headers, *, transport=None,
-                 interval=INTERVAL, timeout=TIMEOUT):
+                 interval=INTERVAL, timeout=TIMEOUT, request_hooks=None):
         self.db, self.session_id = db, session_id
         self.endpoint = validate_endpoint(endpoint)
         self.headers = {**headers, "accept": "application/json", "accept-encoding": "identity"}
         self.transport = transport
+        self.request_hooks = request_hooks
         if not math.isfinite(interval) or not 15 <= interval <= 3600:
             raise ValueError("Telemetry interval must be 15..3600 seconds")
         if not math.isfinite(timeout) or not 0 < timeout <= 15:
@@ -505,7 +506,7 @@ class NativeCollector:
         failures = dict.fromkeys(PATHS, 0)
         previous = dict.fromkeys(PATHS)
         async with httpx.AsyncClient(transport=self.transport, trust_env=False,
-                                     follow_redirects=False, timeout=self.timeout) as client:
+                                     follow_redirects=False, timeout=self.timeout, event_hooks=self.request_hooks) as client:
             while not stop.is_set():
                 now = time.monotonic()
                 for path in tuple(due):

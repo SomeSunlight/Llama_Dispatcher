@@ -1,6 +1,6 @@
 # Runtime ownership and LaunchPlan handoff (proposed architecture)
 
-**Status:** design proposal accompanying [PLAN.md](../PLAN.md), 2026-10-19. The [S07 compile-only implementation and Speedy procedure](S07-launch-plan.md) define the current review contract. Execution receipts and supervisor handoff remain future gates.
+**Status:** design proposal accompanying [PLAN.md](../PLAN.md), 2026-10-19. The [S07 compile-only implementation and Speedy procedure](S07-launch-plan.md) define the current review contract. The [S08 Speedy handoff](S08-speedy-handoff.md) implements the reviewed-plan to AIW boundary and the observed listener receipt for Windows. Productive activation requires owner approval.
 
 ## 1. Responsibilities and transition
 
