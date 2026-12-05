@@ -281,6 +281,12 @@ def native_service(engine, profile, engine_root, data_root, model_root):
         and not {"--fit-max-tokens", "--no-fit-max-tokens"} <= set(switches),
         "Unsupported, duplicate or conflicting native server switch.",
     )
+    if "parallel" in engine:
+        parallel = engine["parallel"]
+        require(type(parallel) is int and 1 <= parallel <= 1024, "Strata parallel must be an integer in 1..1024.")
+        require(native.get("split_engine_note") or not {"--batch", "--slots"}.intersection(args),
+                "Native --batch/--slots conflicts with the --parallel override.")
+        argv.extend(["--parallel", str(parallel)])
     argv.extend(sorted(switches))
     sidecar = config.with_suffix(".shared-settings.json")
     with executable.open("rb") as stream:
@@ -332,7 +338,7 @@ def compile_plan(
     keys(
         engine,
         ("backend", "terminal_version", "endpoint", "credential_env", "env_refs"),
-        ("sampling", "server_switches"),
+        ("sampling", "server_switches", "parallel"),
     )
     require(engine["backend"] == "strata", "Unsupported native backend.")
     entries = ensemble["models"]

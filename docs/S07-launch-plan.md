@@ -29,7 +29,7 @@ byte and compares the generated policy with the accepted S03 example. It then co
 the candidate with two private local files:
 
 - AIW's `%LOCALAPPDATA%\AIWorkstation\services\native-host.json`: executable, working directory,
-  server arguments and environment binding **names**. The report withholds private values.
+  server arguments and environment binding **names**. For `--parallel`, the report compares the numeric slot requests in the two argument lists. Other private argument values remain withheld.
 - S03's `%LOCALAPPDATA%\Llama_Dispatcher\S03\gateway\strata-attach.json`: endpoint, credential
   reference, model IDs and request policy. This is the last generated file on disk.
 
@@ -43,7 +43,7 @@ the runner to select a different existing layout. The default Windows terminal i
 | `[PASS]` plus `[REVIEW]`, exit 1 | Compilation passed. The named local declaration differs or was unavailable. Review the reported category before accepting S07. |
 | `[FAIL]`, exit 2 | Compilation or validation failed. Review the missing input or incompatible declaration. |
 
-If the host comparison reports `AIW only` or `plan only`, the named option appears on that side. Repeated occurrences are counted. Unknown arguments are redacted. Share just the `[REVIEW]` line to classify the difference before changing any declaration. Keep the native JSON, AIW
+If the host comparison reports `AIW only` or `plan only`, the named option appears on that side. Repeated occurrences are counted. Unknown arguments are redacted. If the only difference is `--parallel (AIW: 2, plan: 1)`, AIW still requests the two-slot trial while the candidate reproduces the one-slot reference. Record this as an intentional difference for owner review. The offline comparison cannot establish the running engine's effective slots. No host edit, restart or inference test is needed for this result. Share the `[REVIEW]` line for any other difference. Keep the native JSON, AIW
 configuration, generated files and machine paths local. No service restart, database
 access, inference call, environment change or key is needed. To leave the review, return
 to the previous test-checkout revision with `git switch -`. The printed review directory
@@ -78,7 +78,7 @@ files for the selected native layout. For Qwen Flash-Next, the native `--mtp` ar
 names a runtime directory (typically `mtp/rt`). Setup may retain that path for later use
 with MTP disabled or DFlash2 selected. The offline check does not select a drafter. The Speedy profile requires a declared 131072-token
 context and vision resources. Verified files and configured context alone cannot establish
-effective features, GPU state, parallelism or throughput. Parallel 1 remains the reference.
+effective features, GPU state, parallelism or throughput. The Speedy engine declaration explicitly requests Parallel 1 with `parallel: 1`. An instance can omit this key to leave the saved native configuration in control, or supply an integer from 1 to 1024. The adapter checks the terminal's conflict with explicit native `--batch` or `--slots` arguments.
 The candidate preserves `high` for the sparring partner and `none` for the agent. The
 owner's planned switch to `medium` belongs to S08.
 

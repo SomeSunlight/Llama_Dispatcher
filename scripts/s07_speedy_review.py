@@ -22,10 +22,46 @@ HOST_SWITCHES = SERVER_SWITCHES | {
 }
 HOST_VALUE_OPTIONS = {
     "--api-key", "--batch-groups", "--before-load", "--gpu", "--idle-unload", "--max-queue",
-    "--mcp-config", "--min-free-vram-mib", "--owner-fd", "--parallel", "--queue-timeout",
+    "--mcp-config", "--min-free-vram-mib", "--owner-fd", "--queue-timeout",
     "--ready-file", "--replicas", "--script", "--script-delay", "--shutdown-timeout",
     "--slot-save-path", "--split-serve", "--tokenizer",
 }
+
+
+COMPARED_OPTIONS = {"--engine", "--host", "--port", "--config", "--parallel"}
+
+
+def server_options(args):
+    """Separate compared values from options whose names alone are safe to report."""
+    seen = {}
+    host_options = Counter()
+    issues = []
+    remaining = iter(args)
+    for token in remaining:
+        flag, equals, value = token.partition("=")
+        if flag in COMPARED_OPTIONS or flag in HOST_VALUE_OPTIONS:
+            if not equals:
+                value = next(remaining, None)
+            if flag in COMPARED_OPTIONS:
+                if flag in seen or value is None:
+                    issues.append(f"duplicate or incomplete {flag}")
+                seen[flag] = value or ""
+            else:
+                host_options[flag] += 1
+        elif token in HOST_SWITCHES:
+            host_options[token] += 1
+        else:
+            host_options["unrecognized argument (withheld)"] += 1
+    return seen, host_options, issues
+
+
+def slot_override(options):
+    if "--parallel" not in options:
+        return "no override"
+    value = options["--parallel"]
+    if value.isascii() and value.isdecimal() and len(value) <= 4 and 1 <= int(value) <= 1024:
+        return str(int(value))
+    return "invalid (withheld)"
 
 
 def host_comparison(filename, service):
@@ -45,26 +81,9 @@ def host_comparison(filename, service):
     args = actual["arguments"]
     if not args or not same_path(Path(actual["working_directory"]) / args[0], argv[1]):
         differences.append("server entry point")
-    # Order of independent server options is immaterial. Omitting --host uses native config.host.
-    opts = dict(zip(argv[2:10:2], argv[3:10:2]))
-    seen = {}
-    host_options = Counter()
-    remaining = iter(args[1:])
-    for token in remaining:
-        flag, equals, value = token.partition("=")
-        if flag in opts or flag in HOST_VALUE_OPTIONS:
-            if not equals:
-                value = next(remaining, None)
-            if flag in opts:
-                if flag in seen or value is None:
-                    differences.append(f"duplicate or incomplete {flag}")
-                seen[flag] = value or ""
-            else:
-                host_options[flag] += 1
-        elif token in HOST_SWITCHES:
-            host_options[token] += 1
-        else:
-            host_options["unrecognized argument (withheld)"] += 1
+    opts, plan_options, _ = server_options(argv[2:])
+    seen, host_options, issues = server_options(args[1:])
+    differences.extend(issues)
     cfg = json.loads(Path(opts["--config"]).read_text(encoding="utf-8-sig"))
     if seen.get("--host", cfg.get("host") or "127.0.0.1") != opts["--host"]:
         differences.append("listen host")
@@ -74,7 +93,9 @@ def host_comparison(filename, service):
         differences.append("server engine")
     if not same_path(Path(actual["working_directory"]) / seen.get("--config", ""), opts["--config"]):
         differences.append("native config")
-    plan_options = Counter(argv[10:])  # the compiler permits only named switches here
+    host_slots, plan_slots = slot_override(seen), slot_override(opts)
+    if host_slots != plan_slots:
+        differences.append(f"--parallel (AIW: {host_slots}, plan: {plan_slots})")
     for label, extra in (("AIW only", host_options - plan_options), ("plan only", plan_options - host_options)):
         for name, count in sorted(extra.items()):
             differences.append(f"{label}: {name}" + (f" (x{count})" if count > 1 else ""))
@@ -123,6 +144,7 @@ def run(instance, terminal, host_file, output_parent, attach_file=None):
         f"[OK] Terminal {service['terminal_version']}, configured context {service['declared']['context']}, "
         f"vision resources present: {service['declared']['vision_resources']}"
     )
+    print("[OK] Reference plan requested slots:", slot_override(server_options(service["argv"][2:])[0]))
     print("[3/3] Compare the candidate with the local AIW service declaration", flush=True)
     pending = []
     if host_file and host_file.is_file():

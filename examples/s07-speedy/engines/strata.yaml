@@ -1,6 +1,8 @@
 backend: strata
 terminal_version: 0.2.24
 endpoint: http://127.0.0.1:8080
+# Requested slots for the accepted reference plan.
+parallel: 1
 credential_env: STRATA_NATIVE_KEY
 # Values are resolved by the independent host supervisor.
 env_refs:

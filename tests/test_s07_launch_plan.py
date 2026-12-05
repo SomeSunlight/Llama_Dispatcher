@@ -158,6 +158,8 @@ class LaunchPlanTests(unittest.TestCase):
                 "127.0.0.1",
                 "--port",
                 "8080",
+                "--parallel",
+                "1",
             ],
         )
         self.assertEqual(
@@ -322,14 +324,47 @@ class LaunchPlanTests(unittest.TestCase):
         host.write_bytes(encoded({"services": {"strata": actual}}))
         self.assertEqual([], host_comparison(host, service))
         args.remove("--offline")
+        parallel = args.index("--parallel")
+        del args[parallel:parallel + 2]
         args.extend(["--parallel=2", "--api-key", "--lazy", "--api-monitor", "--api-monitor",
                      "--before-load=" + SECRET, "--" + SECRET + "=" + SECRET, SECRET])
         host.write_bytes(encoded({"services": {"strata": actual}}))
         self.assertCountEqual(host_comparison(host, service), [
-            "AIW only: --parallel", "AIW only: --api-key", "AIW only: --api-monitor (x2)",
+            "--parallel (AIW: 2, plan: 1)", "AIW only: --api-key", "AIW only: --api-monitor (x2)",
             "AIW only: --before-load", "AIW only: unrecognized argument (withheld) (x2)",
             "plan only: --offline",
         ])
+
+    def test_optional_parallel_override_and_native_conflicts(self):
+        original = self.engine.read_text()
+        for value in ("true", "0", "1025", "1.5", "'2'"):
+            with self.subTest(value=value):
+                self.engine.write_text(original.replace("parallel: 1", "parallel: " + value))
+                self.assertEqual(2, self.cli()[0])
+        self.engine.write_text(original.replace("parallel: 1", "parallel: 2"))
+        self.assertEqual(["--parallel", "2"], self.compile()["plan.json"]["services"]["strata"]["argv"][-2:])
+        for args in (["--batch", "2"], ["--slots=2"]):
+            self.config.write_bytes(encoded({**self.native, "args": self.native["args"] + args}))
+            self.assertIn("conflicts", self.cli()[1])
+        self.config.write_bytes(encoded({**self.native, "args": self.native["args"] + ["--batch", "2"],
+                                        "split_engine_note": "native split config"}))
+        self.assertEqual(0, self.cli()[0])
+        self.engine.write_text(original.replace("parallel: 1", ""))
+        self.assertNotIn("--parallel", self.compile()["plan.json"]["services"]["strata"]["argv"])
+
+    def test_parallel_diagnostic_discloses_only_the_bounded_slot_count(self):
+        service = self.compile()["plan.json"]["services"]["strata"]
+        base = service["argv"][1:-2]
+        host = self.root / "host.json"
+        for args, wanted in ((["--parallel=1"], []), (["--parallel", "02"], ["--parallel (AIW: 2, plan: 1)"]),
+                             ([], ["--parallel (AIW: no override, plan: 1)"]),
+                             (["--parallel=1", "--parallel=1"], ["duplicate or incomplete --parallel"]),
+                             (["--parallel=" + SECRET], ["--parallel (AIW: invalid (withheld), plan: 1)"])):
+            with self.subTest(args=args):
+                actual = dict(working_directory=service["cwd"], executable=service["argv"][0],
+                              arguments=base + args, environment=dict.fromkeys(service["env_refs"], SECRET))
+                host.write_bytes(encoded({"services": {"strata": actual}}))
+                self.assertEqual(wanted, host_comparison(host, service))
 
     def test_owner_runner_compares_installed_declarations(self):
         b = self.compile()
