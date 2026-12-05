@@ -1,3 +1,11 @@
+## S08 — [Speedy AIW handoff #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16)
+
+- [x] Close the S07 merge checkpoint and inspect AIW's native host, integrity and readiness paths.
+- [x] Prepare the versioned Speedy policy, verified handoff and attached-session provenance.
+- [x] Exercise refusal, detach, client precedence and rollback with isolated fixtures.
+- [x] Prepare the Windows/Ubuntu review candidate and [Speedy owner procedure](docs/S08-speedy-handoff.md). Exact-head CI is recorded in the review PR.
+- [ ] Owner separately authorizes production, exercises clients, verifies SQL and accepts the cut-over.
+
 ## S07 — [deterministic native LaunchPlan #15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15)
 
 - [x] Close S06 baseline and inspect the ownership contract, current role policies and native server entry point.

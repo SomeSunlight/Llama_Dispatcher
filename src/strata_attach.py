@@ -62,6 +62,8 @@ class StrataBackend:
         self.session_id = str(uuid.uuid4())
         self.config_artifact_sha256 = None
         self.config_artifact_source = None
+        self.handoff = None
+        self.request_hooks = None
 
     def register_session(self, db):
         from dispatcher_core import _request_params_snapshot
@@ -72,7 +74,7 @@ class StrataBackend:
         }}
         db.register_attachment(self.session_id, self.name, self.endpoint.base_url,
                                self.config_artifact_sha256, self.config_artifact_source,
-                               loaded_config=loaded_config)
+                               loaded_config=loaded_config, handoff=self.handoff)
 
     def __repr__(self) -> str:
         return f"StrataBackend(endpoint={self.endpoint!r}, aliases={list(self.aliases)!r}, credential=<redacted>)"
@@ -166,7 +168,7 @@ class StrataBackend:
 
     def new_client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
-            transport=self.transport,
+            transport=self.transport, event_hooks=self.request_hooks,
             timeout=httpx.Timeout(connect=5.0, read=None, write=30.0, pool=5.0),
             trust_env=False, follow_redirects=False,
         )
@@ -277,7 +279,8 @@ class StrataBackend:
                 injected_safe = _request_params_snapshot(injected)
                 db.insert_proxy_request(
                     run_id=None, endpoint=path, model_requested=forwarded["model"],
-                    client_model=client_model, resolved_profile=None,
+                    client_model=client_model, resolved_profile=(
+                        self.handoff[0]["aliases"][client_model]["profile"] if self.handoff else None),
                     target_model=forwarded["model"],
                     alias_remapped=int(client_model != forwarded["model"]),
                     stream=int(is_stream), req_temperature=effective.get("temperature"),

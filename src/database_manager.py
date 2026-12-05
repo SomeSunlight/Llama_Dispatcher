@@ -266,13 +266,30 @@ class MetricsDatabase:
         )
 
     def register_attachment(self, session_id, backend_kind, endpoint,
-                            artifact_hash=None, artifact_source=None, loaded_config=None):
+                            artifact_hash=None, artifact_source=None, loaded_config=None, handoff=None):
         """Record the observation session, never an external process start."""
         with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute("PRAGMA foreign_keys = ON")
             if self._insert_session(conn, session_id, backend_kind, "attached", endpoint,
                                     artifact_hash=artifact_hash, artifact_source=artifact_source):
                 self._insert_backend_event(conn, session_id, "attachment_opened", "dispatcher")
+                if handoff is not None:
+                    from launch_plan import encoded, sha
+                    plan, receipt = handoff
+                    proc = receipt["process"]
+                    if plan["machine_guid"] != self.machine_id:
+                        raise ValueError("Handoff machine identity differs from database instance")
+                    run_identity = [self.machine_id, proc["pid"], proc["started_at"], proc["executable"]]
+                    conn.execute("UPDATE backend_sessions SET engine_run_id=?, engine_started_at=? "
+                                 "WHERE session_id=?", (sha(encoded(run_identity)), proc["started_at"], session_id))
+                    self._insert_backend_config(conn, session_id, "declared", "versioned_launch_plan",
+                                                plan, plan["plan_digest"])
+                    self._insert_backend_config(conn, session_id, "generated", "aiw_process_receipt",
+                                                receipt, sha(encoded(receipt)), receipt["ready_at"])
+                    conn.execute("INSERT INTO backend_lifecycle_events "
+                                 "(session_id,collected_at,source_at,source,event_type,process_id) "
+                                 "VALUES (?,?,?,?,?,?)", (session_id, _now_local(), receipt["ready_at"],
+                                 "aiw_process_receipt", "listener_ready", proc["pid"]))
                 if loaded_config is not None:
                     self._insert_backend_config(conn, session_id, "loaded",
                                                 artifact_source or "loaded_attach_mapping",

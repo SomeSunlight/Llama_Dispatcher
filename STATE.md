@@ -2,6 +2,10 @@
 
 > **Current accepted baseline and next gate.** This file is a concise operational snapshot, not a replacement for [PLAN.md](PLAN.md), [CONTEXT.md](CONTEXT.md) or the separately versioned instance configuration. Only accepted facts go here; future intentions are identified explicitly.
 
+## S08 review in progress
+
+S07 is accepted at `6180c6a`. [Instance PR #4](https://github.com/SomeSunlight/Llama_Dispatcher_Speedy_Win/pull/4) adds medium/none roles and Parallel 1. The [S08 operator procedure](docs/S08-speedy-handoff.md) uses the existing AIW host source, integrity approval and verified Windows owner inventory. The Dispatcher correlates a fresh listener receipt with S04 sessions and S05 samples. Production remains on S03 pending the owner window. Both historical databases are retained.
+
 ## Accepted repository / user-reported operation
 
 - Dispatcher `main` includes the S03 multi-client native Strata attach and two-role integration, squash-merged in [PR #30](https://github.com/SomeSunlight/Llama_Dispatcher/pull/30) on 2026-11-07. AI Workstation PR #45 and later Windows Strata launcher/security PR #54 have also been merged to AIW `main` (AIW #53 remains a separate issue).
@@ -45,7 +49,7 @@ Combined-history extension verified locally on Linux: 143 tests discovered, 142 
 ## Controls / next action
 
 - No service stop, restart, install/download, new model, key rotation, new model process, overwrite of either SQLite database, legacy code replacement, automatic merge or private Windows configuration edit was done for this documentation checkpoint.
-- **Next action:** Prepare S08 on the accepted S07 baseline. The owner squash-merged [PR #43](https://github.com/SomeSunlight/Llama_Dispatcher/pull/43) as `6180c6a`; #15 closed.
+- **Next action:** Review the S08 PR and read-only preflight. Production and merge require separate owner approval. The owner squash-merged [PR #43](https://github.com/SomeSunlight/Llama_Dispatcher/pull/43) as `6180c6a`; #15 closed.
 
 
 ## Historical S05 review checkpoints (superseded by acceptance above)
