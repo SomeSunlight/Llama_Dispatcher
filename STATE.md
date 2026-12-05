@@ -19,7 +19,7 @@
 
 ## Open plan, without new architecture
 
-1. Complete the original gates, owner-reviewed in order: [S07 #15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15) one-source-of-truth instance/ensemble compile-only LaunchPlan → [S08 #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16) owner-controlled AIW-supervised cut-over with `medium` thinking → [S09 #17](https://github.com/SomeSunlight/Llama_Dispatcher/issues/17) native Strata config/calibration handoff → [S10 #18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18) heterogeneous aliases/engines.
+1. Complete the original gates, owner-reviewed in order: [S08 #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16) owner-controlled AIW-supervised cut-over with `medium` thinking → [S09 #17](https://github.com/SomeSunlight/Llama_Dispatcher/issues/17) native Strata config/calibration handoff → [S10 #18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18) heterogeneous aliases/engines.
 2. **After the original roadmap stabilizes:** standalone approval-gated Strata updater [AIW #87](https://github.com/SomeSunlight/ai-workstation/issues/87); then [AIW #88](https://github.com/SomeSunlight/ai-workstation/issues/88) isolated Swift 1.5 evaluation. Published Strata supports Swift 1.5 as a separate **GGUF family**; the ~310 MB `nchapman` PEFT BF16 LoRA is *not verified* as loadable into the current quantized Qwen IQ3_S pack. Do not assume improved decoding tokens/s; the documented Swift advantage is fewer reasoning tokens / lower answer latency, subject to local A/B evaluation.
 
 ## S07 Speedy review complete (2026-12-05)
@@ -45,7 +45,7 @@ Combined-history extension verified locally on Linux: 143 tests discovered, 142 
 ## Controls / next action
 
 - No service stop, restart, install/download, new model, key rotation, new model process, overwrite of either SQLite database, legacy code replacement, automatic merge or private Windows configuration edit was done for this documentation checkpoint.
-- **Next action:** Owner squash-merge of [PR #43](https://github.com/SomeSunlight/Llama_Dispatcher/pull/43) after exact-head CI. Record the merged baseline before starting the separate S08 cut-over review.
+- **Next action:** Prepare S08 on the accepted S07 baseline. The owner squash-merged [PR #43](https://github.com/SomeSunlight/Llama_Dispatcher/pull/43) as `6180c6a`; #15 closed.
 
 
 ## Historical S05 review checkpoints (superseded by acceptance above)
