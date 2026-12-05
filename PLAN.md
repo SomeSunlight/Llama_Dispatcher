@@ -4,7 +4,9 @@
 - [x] Implement online snapshot, provenance, isolated restore drill and explicit retention.
 - [x] Provide opt-in, reviewed, bounded Git snapshot publication separate from private recovery files.
 - [x] Exercise active writers, legacy and v12 recovery, failure and privacy boundaries. Document CI and one-command Speedy review.
-- [ ] Owner Speedy review, acceptance and squash merge. S07 follows acceptance.
+- [x] Owner verified the single-source ZIP and restored the recent Strata history on Speedy.
+- [x] Build the owner-requested additive trial from historical Speedy_Win and S03 Stage snapshots, retain pre-instance files with provenance, and publish [English review instructions](docs/S06-combined-history-review.md).
+- [ ] Owner inspects the combined trial in DataGrip. Canonical production placement under the Services checkout and squash merge require separate approval. S07 follows acceptance.
 
 ## Active continuation — original S04–S10 plan, 2026-12-02 ([#34](https://github.com/SomeSunlight/Llama_Dispatcher/issues/34))
 
