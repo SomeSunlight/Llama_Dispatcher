@@ -45,14 +45,15 @@ def observed_identity(service):
     proc = listener_process(service["endpoint"])
     argv = proc.cmdline()
     declared = service["argv"]
-    exe = Path(proc.exe())
-    require(len(argv) == len(declared) and Path(argv[0]) in (Path(declared[0]), exe)
-            and argv[1:] == declared[1:] and Path(proc.cwd()) == Path(service["cwd"]),
+    exe = Path(proc.exe()).resolve()
+    interpreter = Path(declared[0]).resolve()
+    require(len(argv) == len(declared) and (Path(argv[0]).samefile(interpreter) or Path(argv[0]).samefile(exe))
+            and argv[1:] == declared[1:] and Path(proc.cwd()).samefile(service["cwd"]),
             "Listener command or working directory differs from the LaunchPlan.")
-    if exe != Path(declared[0]):
+    if not exe.samefile(interpreter):
         # Windows venv redirectors run base Python as their immediate child.
         parent = proc.parent()
-        require(parent is not None and Path(parent.exe()) == Path(declared[0])
+        require(parent is not None and Path(parent.exe()).samefile(interpreter)
                 and parent.cmdline()[1:] == declared[1:], "Unrecognized Python launch chain.")
     started = datetime.fromtimestamp(proc.create_time(), timezone.utc)
     return {"pid": proc.pid, "started_at": started.isoformat(), "executable": str(exe),

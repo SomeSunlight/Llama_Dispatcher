@@ -75,8 +75,10 @@ def main():
     backend = accept(bundle, receipt, aiw["windows_process_identity"](owner))
     # One immutable receipt per Dispatcher attachment, including reattachments to the same run.
     path = args.snapshot.parent / ("receipt-" + str(uuid4()) + ".json")
-    with path.open("xb") as stream:
+    pending = path.with_suffix(".pending")
+    with pending.open("xb") as stream:
         stream.write(encoded(receipt))
+    pending.rename(path)
     import dispatcher_core
     sys.argv = [sys.argv[0], "serve", "--instance", "Speedy_Win", "--api-port", str(args.api_port),
                 "--strata-config", str(args.snapshot / "strata-attach.json"), "--strata-telemetry"]

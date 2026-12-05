@@ -36,11 +36,22 @@ def existing(value, label):
     return path
 
 
-def check_backup(source, archives, store):
+def verify_rollback_host(aiw_root, host):
+    verifier = existing(aiw_root / "tools/aiw-native-integrity.ps1", "AIW integrity verifier")
+    result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(verifier),
+                             "-Config", str(host), "-Service", "strata"],
+                            capture_output=True, timeout=60)
+    require(result.returncode == 0, "Existing AIW Strata integrity approval fails verification; review the rollback source.")
+
+
+def check_backup(source, archives, store, verified):
     candidates = sorted(bucket(store, source).glob("*.zip"), reverse=True)
     local = next((p for p in candidates if PACKAGE.fullmatch(p.name)), None)
     for path in [*archives, *([local] if local else [])]:
-        manifest = verify(path)
+        if path not in verified:
+            print("[CHECK] S06 restore and integrity:", path.name, flush=True)
+            verified[path] = verify(path)
+        manifest = verified[path]
         if Path(manifest["source"]) == source:
             print(f"[OK] Recovery {source.parent.parent.name} {manifest['created_utc']} {manifest['sha256'][:12]}")
             return
@@ -108,6 +119,9 @@ def prepare(args):
             "Expected direct and Dispatcher Caddy routes.")
     print("[OK] S03 launcher, role file, DPAPI reference, S02 registry and both Caddy route declarations found.")
     approval = existing(args.services_dir / "strata-launch-approved.json", "AIW Strata integrity approval")
+    approval_raw = approval.read_bytes()
+    verify_rollback_host(args.aiw_root, host_file)
+    print("[OK] AIW verified the original Strata launch approval for rollback.")
     aiw_script = existing(args.aiw_root / "tools/aiw-services.py", "native AIW tools")
     aiw = runpy.run_path(str(aiw_script))
     require(all(callable(aiw.get(name)) for name in ("verified_windows_supervisor_pid", "windows_process_identity",
@@ -124,12 +138,13 @@ def prepare(args):
     historical = existing(args.historical / "data/metrics.db", "historical Speedy database")
     require(len({stage_db.resolve(), target_db.resolve(), historical.resolve()}) == 3,
             "History and destination paths must be distinct.")
+    verified = {}
     for db in [historical, existing(stage_db, "S03 Stage database")]:
-        check_backup(db, args.backup, args.store)
+        check_backup(db, args.backup, args.store, verified)
     if target_db.exists():
         require(not any(target_db.samefile(p) for p in (stage_db, historical)),
                 "Destination database shares a source file.")
-        check_backup(existing(target_db, "production Speedy database"), args.backup, args.store)
+        check_backup(existing(target_db, "production Speedy database"), args.backup, args.store, verified)
     elif args.stage_digest:
         raise PlanError("Prepare the independent production Speedy instance and its backed-up DB first.")
 
@@ -167,12 +182,13 @@ def prepare(args):
         require(not aiw["windows_supervisor_state_path"](args.services_dir).exists()
                 and not aiw["windows_process_compose_pids"]() and not aiw["windows_all_listeners"](list(ports)),
                 "Use aiw down; supervisor and service ports must be released.")
-        require(host_file.read_bytes() == host_raw, "AIW host declaration changed; repeat preflight.")
+        require(host_file.read_bytes() == host_raw and approval.read_bytes() == approval_raw,
+                "AIW host declaration or rollback approval changed; repeat preflight.")
         require(compile_plan(instance, "strata-roles", args.engine_root, legacy="3090") == bundle,
                 "Launch inputs changed since preflight.")
         work.mkdir(mode=0o700, parents=True)
         (work / "native-host.before.json").write_bytes(host_raw)
-        shutil.copyfile(approval, work / "strata-launch-approved.before.json")
+        (work / "strata-launch-approved.before.json").write_bytes(approval_raw)
         publish(snapshot, bundle)
         adapter = runpy.run_path(str(args.aiw_root / "tools/aiw-native-host.py"))
         adapter["validate"](candidate)

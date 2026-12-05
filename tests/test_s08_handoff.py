@@ -155,6 +155,8 @@ server.serve_forever()
             if not iteration:
                 self.assertIsNone(process.poll())
         with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA query_only=ON")
+            db.executescript((s07.ROOT / "scripts/s08_acceptance.sql").read_text())
             self.assertEqual(db.execute("SELECT count(*),count(DISTINCT engine_run_id),count(legacy_run_id) "
                                         "FROM v_engine_sessions").fetchone(), (2,1,0))
             self.assertEqual(db.execute("SELECT count(*) FROM v_engine_lifecycle WHERE event_type='attachment_closed'").fetchone()[0], 2)

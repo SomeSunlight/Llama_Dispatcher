@@ -4,7 +4,7 @@
 
 ## S08 review in progress
 
-S07 is accepted at `6180c6a`. [Instance PR #4](https://github.com/SomeSunlight/Llama_Dispatcher_Speedy_Win/pull/4) adds medium/none roles and Parallel 1. The [S08 operator procedure](docs/S08-speedy-handoff.md) uses the existing AIW host source, integrity approval and verified Windows owner inventory. The Dispatcher correlates a fresh listener receipt with S04 sessions and S05 samples. Production remains on S03 pending the owner window. Both historical databases are retained.
+S07 is accepted at `6180c6a`. [Instance PR #4](https://github.com/SomeSunlight/Llama_Dispatcher_Speedy_Win/pull/4) adds medium/none roles and Parallel 1. [Dispatcher PR #44](https://github.com/SomeSunlight/Llama_Dispatcher/pull/44) contains the implementation. The [S08 operator procedure](docs/S08-speedy-handoff.md) uses the existing AIW host source, integrity approval and verified Windows owner inventory. The Dispatcher correlates a fresh listener receipt with S04 sessions and S05 samples. Production remains on S03 pending the owner window. Both historical databases are retained.
 
 ## Accepted repository / user-reported operation
 

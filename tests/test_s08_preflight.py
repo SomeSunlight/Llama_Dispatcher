@@ -81,7 +81,7 @@ class PreflightTests(unittest.TestCase):
                         windows_process_compose_pids=lambda:set(), windows_all_listeners=lambda ports:set())
 
     def run_check(self):
-        with patch.object(s08_speedy,"ROOT",self.prod), patch("runpy.run_path",side_effect=lambda path:
+        with patch.object(s08_speedy,"ROOT",self.prod), patch.object(s08_speedy, "verify_rollback_host"), patch("runpy.run_path",side_effect=lambda path:
                 {"validate":lambda host:None} if path.endswith("native-host.py") else self.aiw):
             s08_speedy.prepare(self.args)
 
