@@ -121,7 +121,8 @@ Work inside the instance like any ordinary Git repository:
 ```bash
 cd instances/Laptop_WSL
 git status
-git add .
+git add -- instance.yaml engines profiles ensembles
+git diff --cached --stat
 git commit -m "Update Laptop WSL configuration"
 git push
 ```
@@ -502,7 +503,7 @@ uv run src/dispatcher.py eval  --profile Thinkpad_vulkan_gemma_26B_A4B --instanc
 
 ## 13. Database
 
-Per instance: `instances/<name>/data/metrics.db` (not versioned).
+Per instance: `instances/<name>/data/metrics.db` (not versioned). Use the [online backup, restore and Speedy review guide](docs/S06-backup-restore.md) for a verified local recovery copy.
 
 ### Tables
 
@@ -726,8 +727,8 @@ curl http://localhost:8001/debug/preview \
 # See models (like Open WebUI)
 curl http://localhost:8001/v1/models
 
-# Backup instance (Laptop)
-cd instances/Laptop_WSL && git add . && git commit -m "Update" && git push
+# Back up the running Laptop instance metrics and verify an isolated restore
+uv run --frozen python scripts/metrics_backup.py create --instance Laptop_WSL
 
 # Fresh Install on a new machine (all 3 repos in one go)
 git clone https://github.com/SomeSunlight/Llama_Dispatcher.git

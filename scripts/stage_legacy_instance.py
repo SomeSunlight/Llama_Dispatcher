@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def is_linked(path: Path) -> bool:
@@ -76,12 +77,31 @@ def verify_database(path: Path) -> int:
         return int(db.execute("PRAGMA user_version").fetchone()[0])
 
 
+def online_copy(origin: Path, destination: Path, *, deadline_seconds=120) -> bool:
+    """Copy committed pages, release the source before any offline validation."""
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        require_unlinked(Path(str(origin) + suffix))
+    deadline = time.monotonic() + deadline_seconds if deadline_seconds is not None else None
+
+    def progress(status, remaining, total):
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("SQLite backup timed out; retry when disk/writers are less busy.")
+
+    with closing(sqlite3.connect(origin.as_uri() + "?mode=ro", uri=True, timeout=1)) as source:
+        before = source.execute("PRAGMA data_version").fetchone()
+        # Pin a WAL reader during the copy so continuous commits cannot starve it.
+        # In rollback mode let SQLite release the read lock between page batches.
+        if source.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+            source.execute("BEGIN")
+            source.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+        with closing(sqlite3.connect(destination)) as target:
+            source.backup(target, pages=128, progress=progress, sleep=0.05)
+        source.rollback()
+        return source.execute("PRAGMA data_version").fetchone() != before
+
+
 def backup_database(origin: Path, destination: Path) -> None:
-    # SQLite's backup API includes committed WAL content and produces one
-    # consistent database snapshot. Do not copy SQLite -wal/-shm directly.
-    with closing(sqlite3.connect(origin.as_uri() + "?mode=ro", uri=True, timeout=15)) as source:
-        with closing(sqlite3.connect(destination, timeout=15)) as target:
-            source.backup(target, pages=1000, sleep=0.05)
+    online_copy(origin, destination, deadline_seconds=None)
     verify_database(destination)
 
 

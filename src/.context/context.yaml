@@ -9,7 +9,7 @@ compiler_version: "0.8.0"
 node:
   id: "5a5bf4f7-2cdd-4c35-90bb-4195d9759e5a"
   name: "Dispatcher Code"
-  version: "0.1.3-draft"
+  version: "0.1.4-draft"
 
 # Accepted semantic Parent packages. Locators are discovery metadata; build uses only exact pins.
 parents: []
@@ -149,11 +149,12 @@ targets:
 resources:
   - {"source": "../CONTEXT.md", "published": "CONTEXT/references/n7a3bd8b0815855d/CONTEXT.md"}
   - {"source": "../README.md", "published": "CONTEXT/references/n7a3bd8b0815855d/README.md"}
+  - {"source": "../docs/S06-backup-restore.md", "published": "CONTEXT/references/n7a3bd8b0815855d/docs/S06-backup-restore.md"}
   - {"source": null, "published": "CONTEXT/references/ne68be75ed7bf392/docs/change-workflow.md"}
   - {"source": null, "published": "CONTEXT/references/ne68be75ed7bf392/docs/filesystem-cleanup.md"}
   - {"source": null, "published": "CONTEXT/references/ne68be75ed7bf392/docs/version-provenance-python.md"}
 
 # Exact deterministic identities. package_digest covers CONTEXT.md plus CONTEXT/ resources.
 package:
-  normalized_digest: "3a5ab104bc108d42c5f30cdef7a37882ac92d5149b74b3382871b8e2bf9ab7e3"
-  package_digest: "e0892f928f2af4df26cb0dafc23d1a5d3add16422542dd8654e723f49adf3eef"
+  normalized_digest: "cf0c8dff2d1816a8d49990d4dddbfbddad6a011d486088569f6bf9d974ed519e"
+  package_digest: "57d1a96d01319df28ec5423faff95231c401dcc056205535badb21e40fea5ba1"
