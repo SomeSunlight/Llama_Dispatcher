@@ -19,10 +19,24 @@
 
 ## Open plan, without new architecture
 
-1. Complete the original gates, owner-reviewed in order: [S06 #14](https://github.com/SomeSunlight/Llama_Dispatcher/issues/14) verified backup/restore and isolated history reconciliation trial → [S07 #15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15) one-source-of-truth instance/ensemble compile-only LaunchPlan → [S08 #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16) owner-controlled AIW-supervised cut-over with `medium` thinking → [S09 #17](https://github.com/SomeSunlight/Llama_Dispatcher/issues/17) native Strata config/calibration handoff → [S10 #18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18) heterogeneous aliases/engines.
+1. Complete the original gates, owner-reviewed in order: [S07 #15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15) one-source-of-truth instance/ensemble compile-only LaunchPlan → [S08 #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16) owner-controlled AIW-supervised cut-over with `medium` thinking → [S09 #17](https://github.com/SomeSunlight/Llama_Dispatcher/issues/17) native Strata config/calibration handoff → [S10 #18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18) heterogeneous aliases/engines.
 2. **After the original roadmap stabilizes:** standalone approval-gated Strata updater [AIW #87](https://github.com/SomeSunlight/ai-workstation/issues/87); then [AIW #88](https://github.com/SomeSunlight/ai-workstation/issues/88) isolated Swift 1.5 evaluation. Published Strata supports Swift 1.5 as a separate **GGUF family**; the ~310 MB `nchapman` PEFT BF16 LoRA is *not verified* as loadable into the current quantized Qwen IQ3_S pack. Do not assume improved decoding tokens/s; the documented Swift advantage is fewer reasoning tokens / lower answer latency, subject to local A/B evaluation.
 
-## S06 verification checkpoint
+## S07 Speedy review complete (2026-12-05)
+
+The [S07 owner procedure](docs/S07-launch-plan.md) compiles the staged instance into a single native service and two logical aliases. The new plan retains the installed setup-generated Strata options by file reference and digest. The review checks the installed terminal, resources, generated attach projection and AIW declaration offline. The running host, effective capabilities and final Services cut-over remain owner gates.
+
+The first Speedy review stopped at the MTP path check. The compiler and its fixture incorrectly treated Qwen Flash-Next's native runtime directory as a regular file. The corrected check accepts the setup directory and leaves drafter selection to Strata.
+
+The owner completed the [offline review](docs/S07-launch-plan.md) on code head `9455e8c`. Both artifacts reproduced. The installed S03 endpoint and both role policies matched. The compiler identified terminal 0.2.24, a configured context of 131072 tokens and the required vision resources. The sole review item was `--parallel (AIW: 2, plan: 1)`. The owner confirmed this expected difference between the two-slot trial and the one-slot reference. These values describe the two startup declarations. Effective slots in the running engine were outside the offline review.
+
+Local Linux verification discovered 157 tests, with 156 passing and one PowerShell-only skip. Fourteen S07 tests cover the golden contract, installed-layout fixtures, precedence, artifact and version errors, legacy compatibility, secret exclusion, deterministic snapshots, source drift and the owner runner. Exact-head CI is recorded in the review PR.
+
+## Accepted S06 backup and isolated history review
+
+Owner squash-merged [PR #42](https://github.com/SomeSunlight/Llama_Dispatcher/pull/42) at `5a7a198`. Issue #14 closed. Owner confirmed the private ZIP and restored November Strata history and inspected July llama.cpp proxy/server observations in the combined trial. These are different measurement layers. [Final CI](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/47501257546) passed on Windows and Ubuntu. The productive DB remains a separately gated cut-over under the Services checkout.
+
+### S06 verification checkpoint
 
 Local Linux/Python 3.12.16: 139 tests discovered, 138 passed, one PowerShell-only skip. Focused S06 coverage includes two synchronized WAL writers, v8/v12 row-by-row recovery and isolated queries, corruption and space/timeout failure, scoped pruning and cloned numeric SQL export. On [CI at `92530a2`](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/47449641158), all 139 tests passed on Ubuntu and 138 passed with one platform skip on Windows. The actual PowerShell entry point passed on both. Ubuntu then identified stale generated copies of the README and operator guide. The pinned ContextCanon compiler rebuilt the affected package and checked all nodes. The review PR records final-head CI and the separate owner workload gate.
 
@@ -31,7 +45,7 @@ Combined-history extension verified locally on Linux: 143 tests discovered, 142 
 ## Controls / next action
 
 - No service stop, restart, install/download, new model, key rotation, new model process, overwrite of either SQLite database, legacy code replacement, automatic merge or private Windows configuration edit was done for this documentation checkpoint.
-- **Next action:** Owner confirmed the S06 ZIP and recent restored Strata data back to 2026-11-02. The [combined history trial](docs/S06-combined-history-review.md) is the next DataGrip review. It reads the historical llama.cpp checkout and Stage, and creates an independent review file under the Services checkout. Production remains rooted at `C:\Services\AI\Llama_Dispatcher`; final catch-up and cut-over require separate approval. S06 is a review candidate on `feature/s06-sqlite-online-backup`. Private full archives retain each historical, S03 and review DB separately. Pruning requires explicit apply; a separately approved Git snapshot contains only bounded numeric metrics. Owner acceptance and merge are pending. Next gate is S07 (#15).
+- **Next action:** Owner squash-merge of [PR #43](https://github.com/SomeSunlight/Llama_Dispatcher/pull/43) after exact-head CI. Record the merged baseline before starting the separate S08 cut-over review.
 
 
 ## Historical S05 review checkpoints (superseded by acceptance above)

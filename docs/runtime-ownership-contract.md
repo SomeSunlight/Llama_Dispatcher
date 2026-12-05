@@ -1,6 +1,6 @@
 # Runtime ownership and LaunchPlan handoff (proposed architecture)
 
-**Status:** design proposal accompanying [PLAN.md](../PLAN.md), 2026-10-19. **Not implemented.** Existing behavior and owner-approved S00 baseline remain authoritative until each implementation gate is accepted.
+**Status:** design proposal accompanying [PLAN.md](../PLAN.md), 2026-10-19. The [S07 compile-only implementation and Speedy procedure](S07-launch-plan.md) define the current review contract. Execution receipts and supervisor handoff remain future gates.
 
 ## 1. Responsibilities and transition
 
@@ -21,7 +21,7 @@ A Dispatcher `/health` probe may answer whether an attached backend is usable fo
 
 The Dispatcher accepts an instance, ensemble, and machine-local roots, applies the **existing precedence rules**, validates native capabilities, and produces a deterministic, **secret-free** JSON plan. This is not the same as putting launcher settings into shared profiles.
 
-Illustrative proposed command (not implemented):
+Historical design sketch. Use the [implemented command and snapshot schema](S07-launch-plan.md) for S07:
 
 ```text
 dispatcher plan --instance Speedy_Win --ensemble <selected> --format json --model-root <local-root> --bin-dir <local-bin>

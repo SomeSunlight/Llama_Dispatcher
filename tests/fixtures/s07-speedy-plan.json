@@ -1,0 +1,79 @@
+{
+  "aliases": {
+    "agent": {
+      "model": "qwen3.8-flash-next-iq3_s",
+      "parameters": {
+        "min_p": 0.1,
+        "reasoning_effort": "none",
+        "repeat_penalty": 1.1,
+        "temperature": 0.3,
+        "top_k": 20,
+        "top_p": 0.9
+      },
+      "profile": "qwen-flash-iq3-s",
+      "service": "strata"
+    },
+    "sparringpartner": {
+      "model": "qwen3.8-flash-next-iq3_s",
+      "parameters": {
+        "reasoning_effort": "high"
+      },
+      "profile": "qwen-flash-iq3-s",
+      "service": "strata"
+    }
+  },
+  "ensemble": "strata-roles",
+  "instance": "Speedy_Win",
+  "legacy_ensemble": {
+    "aliases": {
+      "agent": {
+        "disposition": "rebound to Strata",
+        "profile": "gemma_q8,8",
+        "target": "sparringpartner"
+      },
+      "context_king": {
+        "disposition": "inactive in this plan",
+        "profile": "long",
+        "target": null
+      },
+      "sparringpartner": {
+        "disposition": "rebound to Strata",
+        "profile": "gemma_q8,8",
+        "target": null
+      },
+      "uncensored": {
+        "disposition": "inactive in this plan",
+        "profile": "another",
+        "target": null
+      }
+    },
+    "name": "3090"
+  },
+  "machine_guid": "610d1d46-f366-424e-9cc5-2dd15b2cad66",
+  "schema_version": 1,
+  "services": {
+    "strata": {
+      "backend": "strata",
+      "declared": {
+        "context": 131072,
+        "vision_resources": true
+      },
+      "endpoint": "http://127.0.0.1:8080",
+      "env_refs": [
+        "STRATA_API_KEY",
+        "STRATA_DRAFT_COSTS_DIR",
+        "STRATA_NO_HANDOVER",
+        "STRATA_PRESET_DIR",
+        "STRATA_PROFILE_DIR",
+        "STRATA_RUNTIME_DIR",
+        "STRATA_SETTINGS_FILE"
+      ],
+      "readiness": {
+        "method": "GET",
+        "model": "qwen3.8-flash-next-iq3_s",
+        "path": "/v1/models"
+      },
+      "terminal_version": "0.2.24"
+    }
+  }
+}
