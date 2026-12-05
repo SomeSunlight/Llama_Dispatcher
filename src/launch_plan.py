@@ -199,7 +199,13 @@ def native_service(engine, profile, engine_root, data_root, model_root):
     require(
         weights.resolve().is_relative_to(models.resolve()), "Weights are outside the selected model root."
     )
-    for flag in ("--mtp", "--expert-profile", "--native-dense-gguf", "--ple-gguf", "--embd-gguf"):
+    mtp = option("--mtp")
+    if mtp:
+        # Qwen Flash-Next setup retains --mtp <directory> for later drafter changes.
+        drafting = str(native.get("drafting", "auto")).strip().lower()
+        if drafting == "mtp" or (drafting not in ("off", "dflash2") and native.get("mtp") is not False):
+            require((cwd / mtp).is_dir(), "Expected an existing MTP runtime directory for --mtp.")
+    for flag in ("--expert-profile", "--native-dense-gguf", "--ple-gguf", "--embd-gguf"):
         value = option(flag)
         if value:
             native_input(cwd, value, Path.is_file, flag)

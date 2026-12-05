@@ -26,7 +26,9 @@
 
 The [S07 owner procedure](docs/S07-launch-plan.md) compiles the staged instance into a single native service and two logical aliases. The new plan retains the installed setup-generated Strata options by file reference and digest. The review checks the installed terminal, resources, generated attach projection and AIW declaration offline. The running host, effective capabilities and final Services cut-over remain owner gates.
 
-Local Linux verification discovered 153 tests, with 152 passing and one PowerShell-only skip. Ten S07 tests cover the golden contract, installed-layout fixtures, precedence, artifact and version errors, legacy compatibility, secret exclusion, deterministic snapshots, source drift and the owner runner. Exact-head CI is recorded in the review PR. Speedy comparison is pending.
+The first Speedy review stopped at the MTP path check. The compiler and its fixture incorrectly treated Qwen Flash-Next's native runtime directory as a regular file. The corrected check accepts the setup directory and leaves drafter selection to Strata.
+
+Local Linux verification discovered 154 tests, with 153 passing and one PowerShell-only skip. Eleven S07 tests cover the golden contract, installed-layout fixtures, precedence, artifact and version errors, legacy compatibility, secret exclusion, deterministic snapshots, source drift and the owner runner. Exact-head CI is recorded in the review PR. Speedy comparison is pending.
 
 ## Accepted S06 backup and isolated history review
 

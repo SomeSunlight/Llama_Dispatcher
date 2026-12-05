@@ -73,8 +73,10 @@ policy. It never inherits another alias's role overrides.
 The registered adapter targets terminal release **0.2.24**. Speedy's v0.1.72 number
 identifies the native engine. The compiler reads the terminal version declaration without
 importing or invoking the installed code. It checks the server entry point, interpreter,
-engine, pack, weights, tokenizer vocabulary and referenced vision/MTP/profile/control-vector
-files for the selected native layout. The Speedy profile requires a declared 131072-token
+engine, pack, weights, tokenizer vocabulary and referenced vision/profile/control-vector
+files for the selected native layout. For Qwen Flash-Next, the native `--mtp` argument
+names a runtime directory (typically `mtp/rt`). Setup may retain that path for later use
+with MTP disabled or DFlash2 selected. The offline check does not select a drafter. The Speedy profile requires a declared 131072-token
 context and vision resources. Verified files and configured context alone cannot establish
 effective features, GPU state, parallelism or throughput. Parallel 1 remains the reference.
 The candidate preserves `high` for the sparring partner and `none` for the agent. The

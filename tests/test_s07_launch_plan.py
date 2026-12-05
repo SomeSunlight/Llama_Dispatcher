@@ -45,7 +45,7 @@ class LaunchPlanTests(unittest.TestCase):
             "tokenizer/vocab.json",
             "worker/pack/index",
             "worker/models/qwen file.gguf",
-            "worker/mtp",
+            "worker/mtp/rt/experts.bin",
             "worker/vision",
             "worker/projector",
         ]:
@@ -62,7 +62,7 @@ class LaunchPlanTests(unittest.TestCase):
                 "models/qwen file.gguf",
                 "--pack=pack",
                 "--mtp",
-                "mtp",
+                "mtp/rt",
                 "--max-context 131072",
                 "--future-mode",
                 "unknown",
@@ -234,6 +234,34 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertEqual(first["aliases"], p["aliases"])
         with self.assertRaisesRegex(PlanError, "outside"):
             self.compile(model_root=other)
+
+    def test_mtp_directory_from_native_setup(self):
+        # The Qwen engine receives a runtime directory, including when given an absolute path.
+        rt = self.terminal / "worker/mtp/rt"
+        index = self.native["args"].index("--mtp")
+        self.native["args"][index + 1] = str(rt)
+        self.config.write_bytes(encoded(self.native))
+        self.assertEqual(0, self.cli()[0])
+
+        for invalid in (rt / "experts.bin", rt / "missing"):
+            with self.subTest(path=invalid):
+                self.native["args"][index + 1] = str(invalid)
+                self.config.write_bytes(encoded(self.native))
+                code, message = self.cli()
+                self.assertEqual(2, code)
+                self.assertIn("MTP runtime directory", message)
+                self.assertNotIn(str(rt), message)
+
+        # Native setup can retain the path even when the alternative drafter is selected or MTP is off.
+        for settings in ({"mtp": False}, {"drafting": "off"}, {"drafting": "dflash2"}):
+            with self.subTest(settings=settings):
+                self.config.write_bytes(encoded({**self.native, **settings}))
+                self.assertEqual(0, self.cli()[0])
+        self.config.write_bytes(encoded({**self.native, "mtp": False, "drafting": "mtp"}))
+        self.assertEqual(2, self.cli()[0])  # An explicit MTP selection overrides the old toggle.
+        del self.native["args"][index : index + 2]
+        self.config.write_bytes(encoded(self.native))
+        self.assertEqual(0, self.cli()[0])
 
     def test_invalid_native_resources_and_version(self):
         for key, value in (
