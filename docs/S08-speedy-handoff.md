@@ -30,6 +30,8 @@ uv sync --frozen
 
 The laptop runs Hermes Agent in a NemoClaw/OpenShell sandbox. S02 sees the credential presented to Speedy by the gateway. The registry contains operator-assigned IDs. A unique ID with a `hermes` name component is selected for review. For a different or ambiguous label, pass `--agent-client ID` using the ID of the credential already bound at the gateway. Both WebUI IDs can likewise be selected with `--wsl-webui-client ID` and `--windows-webui-client ID`. Reuse the selection when staging. The preflight prints IDs and policy modes. Confirm actual usage by sending a Hermes request during acceptance and checking its SQL client ID. Keep the provider credential at the OpenShell boundary.
 
+A pending identity selection or non-default Hermes policy produces `[REVIEW] S02`. The read-only preflight continues through the independent recovery checks. If those pass, the final `[BLOCKED] Other read-only checks passed` identifies the outstanding cut-over condition. A passthrough identity forwards the client’s own parameters and skips the role defaults. Multiple WebUI registrations can have the same policy; verify the active ID in the Stage DB after a request from the relevant UI.
+
 ## Later · owner-authorized maintenance window only
 
 1. Record the current production **code HEAD**, current AIW status, and a successful authenticated model listing on the existing Caddy `/strata/v1/models`. Set the PowerShell error preferences above. Run `aiw down`, let AIW finish its shutdown checks, then inspect `aiw ports`. Required service ports must be free. AIW retains lifecycle and retry authority.
@@ -45,7 +47,9 @@ uv run --frozen python scripts/metrics_backup.py create --instance Speedy_S03_St
 uv run --frozen python scripts/metrics_backup.py create --instance Speedy_Win
 ```
 
-4. In the production checkout, stage with **the digest saved from the test preflight**. AIW's start mutex protects the stopped-state check and host-file replacement. The new private directory defaults to `%LOCALAPPDATA%\Llama_Dispatcher\S08`. It holds the original host declaration and integrity approval, the new snapshot and later receipts. An existing directory is preserved. Use a fresh `--work <absolute-private-directory>` for an intentional new attempt. If staging fails before source replacement, AIW still has the original declaration. Retain any partial staging directory for inspection.
+4. If the **confirmed** Hermes registration requires a policy change, include it in the authorized stopped window. Record its original policy, confirm AIW owns the registry referenced by S03, then use `aiw client set-policy <registered-id> --policy default` and `aiw client render`. Check that the rendered file is the configured registry. This reuses the protected credential. On rollback, restore the original policy with the same two commands while stopped, before the S03 restart.
+
+   In the production checkout, stage with **the digest saved from the test preflight**. AIW's start mutex protects the stopped-state check and host-file replacement. The new private directory defaults to `%LOCALAPPDATA%\Llama_Dispatcher\S08`. It holds the original host declaration and integrity approval, the new snapshot and later receipts. An existing directory is preserved. Use a fresh `--work <absolute-private-directory>` for an intentional new attempt. If staging fails before source replacement, AIW still has the original declaration. Retain any partial staging directory for inspection.
 
 ```powershell
 .\scripts\s08_speedy.ps1 --stage-digest '<reviewed-plan-sha256>'

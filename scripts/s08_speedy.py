@@ -122,7 +122,14 @@ def prepare(args):
     require(rollback_roles["aliases"] == {k: {"parameters": v["parameters"]} for k,v in roles.items()},
             "S03 rollback role file differs from active policy.")
     registry = existing(option(old, "-ClientConfig", dispatcher["environment"].get("DISPATCHER_CLIENT_CONFIG")), "S02 registry")
-    check_client_roles(registry, args.agent_client, args.wsl_webui_client, args.windows_webui_client)
+    client_review = None
+    try:
+        check_client_roles(registry, args.agent_client, args.wsl_webui_client, args.windows_webui_client)
+    except PlanError as error:
+        if args.stage_digest:
+            raise
+        client_review = str(error)
+        print("[REVIEW] S02:", client_review, flush=True)
     require(key.suffix.lower() == ".dpapi", "Expected existing DPAPI reference.")
     caddy = services["caddy"]
     caddy_path = option(caddy["arguments"], "--config", "Caddyfile")
@@ -188,6 +195,8 @@ def prepare(args):
     print("[OK] Production destination:", target_db)
     if not args.stage_digest:
         require(not work.exists(), "Handoff directory already exists; select a fresh --work directory.")
+        if client_review:
+            raise PlanError("Other read-only checks passed. Cut-over pending: " + client_review)
         print("[PASS] Read-only preflight. Live readiness is checked at attachment.")
         return
     require(ROOT == args.production and args.stage_digest == plan["plan_digest"],

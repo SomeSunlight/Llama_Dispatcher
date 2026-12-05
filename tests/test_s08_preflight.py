@@ -153,3 +153,22 @@ class PreflightTests(unittest.TestCase):
                 (("hermes-laptop", "webui-wsl", "absent"), "--windows-webui-client")]:
             with self.subTest(selection=selection), self.assertRaisesRegex(PlanError, message):
                 s08_speedy.check_client_roles(registry, *selection)
+
+    def test_passthrough_allows_recovery_review_and_refuses_stage(self):
+        registry = self.f.root / "clients.json"
+        doc = json.loads(registry.read_bytes())
+        doc["clients"][0]["policy"] = "passthrough"
+        registry.write_bytes(encoded(doc))
+        before = registry.read_bytes()
+        out = StringIO()
+        with redirect_stdout(out), self.assertRaisesRegex(PlanError, "Other read-only checks passed"):
+            self.run_check()
+        self.assertIn("[REVIEW] S02:", out.getvalue())
+        self.assertIn("[OK] Recovery ", out.getvalue())
+        self.assertNotIn("[PASS]", out.getvalue())
+        self.args.stage_digest = self.plan["plan_digest"]
+        with self.assertRaisesRegex(PlanError, "has policy passthrough"):
+            self.run_check()
+        self.assertEqual(registry.read_bytes(), before)
+        self.assertEqual(self.host.read_bytes(), self.original)
+        self.assertFalse(self.args.work.exists())

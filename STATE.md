@@ -6,7 +6,7 @@
 
 S07 is accepted at `6180c6a`. [Instance PR #4](https://github.com/SomeSunlight/Llama_Dispatcher_Speedy_Win/pull/4) adds medium/none roles and Parallel 1. [Dispatcher PR #44](https://github.com/SomeSunlight/Llama_Dispatcher/pull/44) contains the implementation. The [S08 operator procedure](docs/S08-speedy-handoff.md) uses the existing AIW host source, integrity approval and verified Windows owner inventory. The Dispatcher correlates a fresh listener receipt with S04 sessions and S05 samples. Production remains on S03 pending the owner window. Both historical databases are retained.
 
-The owner uses Hermes Agent on the laptop in a NemoClaw/OpenShell sandbox. Speedy preflight reproduced the expected slot difference and confirmed medium/none with preserved agent sampling on plan `e9aec92de06b24513dd1b2cd654bc4f4361a210c9b4108d2c1b342622e6ab6e2`. It stopped at the former Goose-specific S02 check. The actual gateway registration, backup checks and live owner acceptance remain unverified. Use the registered gateway ID and both WebUI IDs for S08.
+The owner uses Hermes Agent on the laptop in a NemoClaw/OpenShell sandbox. Speedy preflight reproduced the expected slot difference and confirmed medium/none with preserved agent sampling on plan `e9aec92de06b24513dd1b2cd654bc4f4361a210c9b4108d2c1b342622e6ab6e2`. It stopped at the former Goose-specific S02 check. The follow-up preview found a Hermes-labelled registration on passthrough, site-specific WebUI registrations and two possible WSL WebUI IDs. The registered policy is observed on disk. Active application attribution, backup checks and live owner acceptance remain unverified. Use the registered gateway ID and both WebUI IDs for S08.
 
 ## Accepted repository / user-reported operation
 

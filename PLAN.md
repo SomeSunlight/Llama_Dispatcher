@@ -5,6 +5,7 @@
 - [x] Exercise refusal, detach, client precedence and rollback with isolated fixtures.
 - [x] Prepare the Windows/Ubuntu review candidate and [Speedy owner procedure](docs/S08-speedy-handoff.md). Track exact-head CI in [PR #44](https://github.com/SomeSunlight/Llama_Dispatcher/pull/44).
 - [x] Correct the owner-reported S02 preflight for Hermes through NemoClaw/OpenShell, keep both WebUI identities and test default/override verification.
+- [x] Let the owner finish independent read-only recovery checks with a pending S02 selection or policy. Keep staging gated and cover the reported passthrough case.
 - [ ] Owner separately authorizes production, exercises clients, verifies SQL and accepts the cut-over.
 
 ## S07 — [deterministic native LaunchPlan #15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15)
