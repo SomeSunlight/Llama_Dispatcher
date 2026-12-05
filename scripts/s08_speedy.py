@@ -5,6 +5,7 @@ import argparse
 from copy import deepcopy
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import shutil
@@ -15,7 +16,7 @@ from zipfile import BadZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from client_policy import load_client_security
+from client_policy import ClientConfigurationError, load_client_security
 from launch_plan import PlanError, compile_plan, encoded, publish, require
 from metrics_backup import DEFAULT_STORE, PACKAGE, bucket, ordinary, private_location, verify
 from s07_speedy_review import host_comparison
@@ -68,6 +69,23 @@ def git_versioned(instance, sources):
     require(not git("status", "--porcelain", "--", *files).stdout, "Commit the reviewed instance inputs first.")
 
 
+def check_client_roles(registry, agent, webui_wsl, webui_host):
+    clients = {client.client_id: client.policy for client in load_client_security(str(registry)).clients}
+    print("[S02] Registered IDs and policies:", ", ".join(f"{k}={v}" for k, v in sorted(clients.items())))
+    if agent is None:
+        candidates = [key for key in clients if "hermes" in re.split(r"[-_.]", key.casefold())]
+        require(len(candidates) == 1, "Select the registered ID used by the Hermes gateway with --agent-client ID.")
+        agent = candidates[0]
+    for selected, label, flag in ((agent, "Hermes", "--agent-client"),
+                                  (webui_wsl, "WSL Open WebUI", "--wsl-webui-client"),
+                                  (webui_host, "Windows Open WebUI", "--windows-webui-client")):
+        require(selected in clients, f"Missing registration for {label}. Select its registered ID with {flag} ID.")
+    require(len({agent, webui_wsl, webui_host}) == 3, "Hermes and both WebUIs need distinct S02 identities.")
+    require(clients[agent] == "default", f"Hermes selection {agent} has policy {clients[agent]}; "
+            "default is required for role defaults and explicit client overrides.")
+    print(f"[OK] S02 selections: Hermes={agent}, WSL Open WebUI={webui_wsl}, Windows Open WebUI={webui_host}.")
+
+
 def prepare(args):
     instance = ROOT / "instances/Speedy_Win"
     bundle = compile_plan(instance, "strata-roles", args.engine_root, legacy="3090")
@@ -104,9 +122,7 @@ def prepare(args):
     require(rollback_roles["aliases"] == {k: {"parameters": v["parameters"]} for k,v in roles.items()},
             "S03 rollback role file differs from active policy.")
     registry = existing(option(old, "-ClientConfig", dispatcher["environment"].get("DISPATCHER_CLIENT_CONFIG")), "S02 registry")
-    clients = {c.client_id: c.policy for c in load_client_security(str(registry)).clients}
-    require({"goose-wsl", "webui-wsl", "webui-host"} <= clients.keys() and clients["goose-wsl"] == "default",
-            "Expected three S02 application identities and Goose default policy.")
+    check_client_roles(registry, args.agent_client, args.wsl_webui_client, args.windows_webui_client)
     require(key.suffix.lower() == ".dpapi", "Expected existing DPAPI reference.")
     caddy = services["caddy"]
     caddy_path = option(caddy["arguments"], "--config", "Caddyfile")
@@ -210,6 +226,9 @@ def main():
     parser.add_argument("--work", type=Path, default=profiles / "Llama_Dispatcher/S08")
     parser.add_argument("--backup", type=Path, action="append", default=[])
     parser.add_argument("--store", type=Path, default=DEFAULT_STORE)
+    parser.add_argument("--agent-client", help="Existing S02 ID used by the Hermes gateway")
+    parser.add_argument("--wsl-webui-client", default="webui-wsl", help="Existing S02 ID for WSL Open WebUI")
+    parser.add_argument("--windows-webui-client", default="webui-host", help="Existing S02 ID for Windows Open WebUI")
     parser.add_argument("--stage-digest")
     prepare(parser.parse_args())
 
@@ -218,5 +237,5 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, KeyError, TypeError, OSError, BadZipFile, subprocess.SubprocessError) as error:
-        sys.exit("[BLOCKED] " + (str(error) if isinstance(error, PlanError) else
+        sys.exit("[BLOCKED] " + (str(error) if isinstance(error, (PlanError, ClientConfigurationError)) else
                                  "Check local inputs and backups (" + type(error).__name__ + ")."))

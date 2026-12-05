@@ -115,7 +115,7 @@ server.serve_forever()
         process = self.listener()
         registry = self.root / "clients.json"
         registry.write_bytes(encoded({"schema_version": 1, "clients": [
-            {"id": "goose-wsl", "token_sha256": "f"*64, "policy": "default"}]}))
+            {"id": "hermes-laptop", "token_sha256": "f"*64, "policy": "default"}]}))
         instance = self.root / "instances/Speedy_Win"
         instance.mkdir(parents=True)
         (instance / "instance.yaml").write_text("machine_guid: " + self.plan["machine_guid"])
@@ -129,7 +129,7 @@ server.serve_forever()
                     self.assertEqual((await core.api_switch_ensemble(core.ServeRequest(ensemble="3090"))).status_code, 409)
                     for alias, extra, effort in (("agent", {}, "none"), ("sparringpartner", {}, "medium"),
                                                  ("sparringpartner", {"reasoning_effort":"low"}, "low")):
-                        req = incoming({"model":alias, **extra}, client="goose-wsl", policy="default")
+                        req = incoming({"model":alias, **extra}, client="hermes-laptop", policy="default")
                         resp = await core.proxy_to_llama("chat/completions", req)
                         self.assertEqual(resp.status_code, 200)
                         self.assertEqual(json.loads(resp.body)["reasoning_effort"], effort)

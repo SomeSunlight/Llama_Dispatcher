@@ -1,6 +1,7 @@
 """Exercise read-only review and stopped-host staging in a disposable Speedy layout."""
-from contextlib import nullcontext, closing
+from contextlib import nullcontext, closing, redirect_stdout
 from copy import deepcopy
+from io import StringIO
 import json
 from pathlib import Path
 import shutil
@@ -49,7 +50,7 @@ class PreflightTests(unittest.TestCase):
         role = file("roles.json", encoded({"aliases":{a:{"parameters":v["parameters"]} for a,v in attach["aliases"].items()}}))
         registry = file("clients.json", encoded({"schema_version":1,"clients":[
             {"id":name,"token_sha256":str(i)*64,"policy":"default"}
-            for i,name in enumerate(("goose-wsl","webui-wsl","webui-host"),1)]}))
+            for i,name in enumerate(("hermes-laptop","webui-wsl","webui-host"),1)]}))
         gateway = file("Services/Dispatcher/scripts/s03_speedy_gateway.ps1")
         cfg = file("Caddyfile", b'not header Authorization "Bearer {$SPEEDY_API_KEY}"\n'
                    b"header_up Authorization {http.request.header.Authorization}\nhandle /strata/v1/*\nreverse_proxy 127.0.0.1:8080\nhandle /v1/*\nreverse_proxy 127.0.0.1:8001")
@@ -66,7 +67,8 @@ class PreflightTests(unittest.TestCase):
         self.approval = file("host/strata-launch-approved.json",b"original approval")
         file("aiw/tools/aiw-services.py")
         repository(f.root / "aiw")
-        self.args = SimpleNamespace(engine_root=f.terminal, services_dir=source.parent, aiw_root=f.root / "aiw",
+        self.args = SimpleNamespace(agent_client=None, wsl_webui_client="webui-wsl", windows_webui_client="webui-host",
+                 engine_root=f.terminal, services_dir=source.parent, aiw_root=f.root / "aiw",
                  production=self.prod, historical=f.root / "legacy/Speedy_Win", backup=[], store=f.root/"backups",
                  work=f.root/"private/S08", s03_attach=Path(file("attach.json",encoded(attach))), stage_digest=None)
         for inst in (self.args.historical,self.prod / "instances/Speedy_S03_Stage", self.instance):
@@ -119,3 +121,35 @@ class PreflightTests(unittest.TestCase):
             self.run_check()
         self.assertFalse(self.args.work.exists())
         self.assertEqual(self.host.read_bytes(), self.original)
+
+
+    def test_gateway_registration_can_have_an_operator_defined_or_legacy_name(self):
+        registry = self.f.root / "clients.json"
+        doc = json.loads(registry.read_bytes())
+        for c, id_ in zip(doc["clients"], ("goose-wsl", "webui-linux", "webui-win")):
+            c["id"] = id_
+        registry.write_bytes(encoded(doc))
+        before = registry.read_bytes()
+        output = StringIO()
+        with redirect_stdout(output):
+            with self.assertRaisesRegex(PlanError, "--agent-client"):
+                s08_speedy.check_client_roles(registry, None, "webui-linux", "webui-win")
+            s08_speedy.check_client_roles(registry, "goose-wsl", "webui-linux", "webui-win")
+        self.assertIn("goose-wsl=default", output.getvalue())
+        self.assertNotIn("token_sha256", output.getvalue())
+        for c in doc["clients"]:
+            self.assertNotIn(c["token_sha256"], output.getvalue())
+        self.assertEqual(registry.read_bytes(), before)
+
+    def test_ambiguous_hermes_labels_wrong_policy_and_shared_or_missing_ids(self):
+        registry = self.f.root / "clients.json"
+        doc = json.loads(registry.read_bytes())
+        doc["clients"].append({"id":"hermes-old","policy":"enforce","token_sha256":"a"*64})
+        registry.write_bytes(encoded(doc))
+        for selection, message in [
+                ((None, "webui-wsl", "webui-host"), "--agent-client"),
+                (("hermes-old", "webui-wsl", "webui-host"), "has policy enforce"),
+                (("hermes-laptop", "hermes-laptop", "webui-host"), "distinct"),
+                (("hermes-laptop", "webui-wsl", "absent"), "--windows-webui-client")]:
+            with self.subTest(selection=selection), self.assertRaisesRegex(PlanError, message):
+                s08_speedy.check_client_roles(registry, *selection)
