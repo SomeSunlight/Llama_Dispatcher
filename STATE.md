@@ -22,6 +22,12 @@
 1. Complete the original gates, owner-reviewed in order: [S07 #15](https://github.com/SomeSunlight/Llama_Dispatcher/issues/15) one-source-of-truth instance/ensemble compile-only LaunchPlan → [S08 #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16) owner-controlled AIW-supervised cut-over with `medium` thinking → [S09 #17](https://github.com/SomeSunlight/Llama_Dispatcher/issues/17) native Strata config/calibration handoff → [S10 #18](https://github.com/SomeSunlight/Llama_Dispatcher/issues/18) heterogeneous aliases/engines.
 2. **After the original roadmap stabilizes:** standalone approval-gated Strata updater [AIW #87](https://github.com/SomeSunlight/ai-workstation/issues/87); then [AIW #88](https://github.com/SomeSunlight/ai-workstation/issues/88) isolated Swift 1.5 evaluation. Published Strata supports Swift 1.5 as a separate **GGUF family**; the ~310 MB `nchapman` PEFT BF16 LoRA is *not verified* as loadable into the current quantized Qwen IQ3_S pack. Do not assume improved decoding tokens/s; the documented Swift advantage is fewer reasoning tokens / lower answer latency, subject to local A/B evaluation.
 
+## S07 compile-only review candidate
+
+The [S07 owner procedure](docs/S07-launch-plan.md) compiles the staged instance into a single native service and two logical aliases. The new plan retains the installed setup-generated Strata options by file reference and digest. The review checks the installed terminal, resources, generated attach projection and AIW declaration offline. The running host, effective capabilities and final Services cut-over remain owner gates.
+
+Local Linux verification discovered 153 tests, with 152 passing and one PowerShell-only skip. Ten S07 tests cover the golden contract, installed-layout fixtures, precedence, artifact and version errors, legacy compatibility, secret exclusion, deterministic snapshots, source drift and the owner runner. Exact-head CI is recorded in the review PR. Speedy comparison is pending.
+
 ## Accepted S06 backup and isolated history review
 
 Owner squash-merged [PR #42](https://github.com/SomeSunlight/Llama_Dispatcher/pull/42) at `5a7a198`. Issue #14 closed. Owner confirmed the private ZIP and restored November Strata history and inspected July llama.cpp proxy/server observations in the combined trial. These are different measurement layers. [Final CI](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/47501257546) passed on Windows and Ubuntu. The productive DB remains a separately gated cut-over under the Services checkout.
@@ -35,7 +41,7 @@ Combined-history extension verified locally on Linux: 143 tests discovered, 142 
 ## Controls / next action
 
 - No service stop, restart, install/download, new model, key rotation, new model process, overwrite of either SQLite database, legacy code replacement, automatic merge or private Windows configuration edit was done for this documentation checkpoint.
-- **Next action:** S07 #15, compile-only native Strata LaunchPlan. Keep the accepted dual-role attach bridge in operation until the independently reviewed S08 cut-over.
+- **Next action:** Owner runs the [S07 offline Speedy comparison](docs/S07-launch-plan.md) for #15. Keep the accepted dual-role attach bridge in operation until the independently reviewed S08 cut-over.
 
 
 ## Historical S05 review checkpoints (superseded by acceptance above)

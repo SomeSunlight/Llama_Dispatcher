@@ -388,6 +388,8 @@ class LlamaOrchestrator:
         'defaults: { model: "gemma" }' (no engine default).
         """
         profile = self.load_yaml(PROFILES_DIR, profile_name)
+        if "native_config" in profile:
+            raise ValueError("Native Strata profiles require the compile-only plan command.")
 
         # New syntax: defaults.model / defaults.engine
         defaults_cfg: dict[str, Any] = profile.get("defaults") or {}
@@ -570,6 +572,8 @@ class LlamaOrchestrator:
     def compile_serve_ensemble(self, ensemble_name: str, overrides: dict) -> tuple[str, dict, list]:
         """Compiles ensemble + profiles into an official llama.cpp router preset INI."""
         ensemble = self.load_yaml(ENSEMBLES_DIR, ensemble_name)
+        if "plan_version" in ensemble:
+            raise ValueError("This ensemble requires dispatcher.py plan (compile only).")
 
         # defaults.engine at ensemble level: provides bin_dir from instances/<name>/engines/<engine>.yaml
         # (analogous to defaults.engine in profiles, but here for the server start itself).
@@ -1993,7 +1997,8 @@ def parse_cli_overrides(unknown_args: list) -> dict:
 def main():
     global orchestrator, DATA_DIR, PROFILES_DIR, ENSEMBLES_DIR, CLIENT_SECURITY
 
-    parser = argparse.ArgumentParser(description="Llama Orchestrator (Compiler & Dispatcher)")
+    parser = argparse.ArgumentParser(description="Llama Orchestrator (Compiler & Dispatcher)",
+                                     epilog="For native compile-only plans: dispatcher.py plan --help")
     parser.add_argument("mode", choices=["serve", "bench", "eval"])
     parser.add_argument("--ensemble", help="Name of the YAML in /ensembles (for 'serve' in router mode)")
     parser.add_argument("--profile", help="Name of the YAML in /profiles (for 'serve' single profile, 'bench' and 'eval')")
@@ -2027,6 +2032,16 @@ def main():
                         help="Opt in to native read-only telemetry (60-second polling).")
 
     args, unknown = parser.parse_known_args()
+    # Reject native intent before creating an instance, database or listener.
+    config_root = PROJECT_ROOT / "instances" / args.instance if args.instance else PROJECT_ROOT
+    for directory, selected, marker in (("ensembles", args.ensemble, "plan_version"),
+                                         ("profiles", args.profile, "native_config")):
+        if selected:
+            source = config_root / directory / f"{selected}.yaml"
+            if source.is_file():
+                declaration = yaml.safe_load(source.read_text(encoding="utf-8"))
+                if isinstance(declaration, dict) and marker in declaration:
+                    parser.error("Native Strata declarations require the compile-only plan command.")
     if args.strata_telemetry and not (args.mode == "serve" and args.strata_config):
         parser.error("--strata-telemetry requires serve --strata-config")
     overrides = parse_cli_overrides(unknown)

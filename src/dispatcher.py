@@ -128,6 +128,9 @@ def install_runtime_overrides(bin_dir: str | None, model_root: str | None) -> No
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["plan"]:
+        from launch_plan import main as plan_main
+        raise SystemExit(plan_main(sys.argv[2:]))
     try:
         runtime = resolve_runtime_path_options(sys.argv[1:])
         sys.argv = [sys.argv[0], *runtime.argv]

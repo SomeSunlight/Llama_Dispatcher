@@ -99,6 +99,16 @@ class StrataBackend:
         environ: Mapping[str, str] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> "StrataBackend":
+        endpoint, env, validated = cls.validate_config(config)
+        key = (os.environ if environ is None else environ).get(env)
+        if not isinstance(key, str) or not key or key.strip() != key or "\n" in key or "\r" in key:
+            raise StrataConfigurationError("Strata credential environment variable is unset or invalid.")
+
+        return cls(endpoint, validated, key, transport=transport)
+
+    @staticmethod
+    def validate_config(config: Any) -> tuple[BackendEndpoint, str, dict]:
+        """Validate routing intent without resolving any runtime credential."""
         if not isinstance(config, dict) or config.get("schema_version") != 1:
             raise StrataConfigurationError("Strata attach requires schema_version=1.")
         if set(config) != {"schema_version", "endpoint", "credential_env", "aliases"}:
@@ -121,10 +131,6 @@ class StrataBackend:
         env = config["credential_env"]
         if not isinstance(env, str) or not _ENV.fullmatch(env):
             raise StrataConfigurationError("Invalid Strata credential environment variable name.")
-        key = (os.environ if environ is None else environ).get(env)
-        if not isinstance(key, str) or not key or key.strip() != key or "\n" in key or "\r" in key:
-            raise StrataConfigurationError("Strata credential environment variable is unset or invalid.")
-
         aliases = config["aliases"]
         if not isinstance(aliases, dict) or not aliases:
             raise StrataConfigurationError("At least one explicit Strata alias is required.")
@@ -151,7 +157,7 @@ class StrataBackend:
             if "reasoning_effort" in params and isinstance(ctk, dict) and "enable_thinking" in ctk:
                 raise StrataConfigurationError("Do not combine reasoning_effort and enable_thinking.")
             validated[alias] = {"model": model, "parameters": dict(params)}
-        return cls(endpoint, validated, key, transport=transport)
+        return endpoint, env, validated
 
     def headers(self) -> dict[str, str]:
         """Native credential only. Never relay a client token, cookie or trust header."""

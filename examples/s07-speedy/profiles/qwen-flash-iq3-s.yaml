@@ -1,0 +1,5 @@
+native_model: qwen3.8-flash-next-iq3_s
+native_config: strata-iq3_s.json
+requires:
+  context: 131072
+  vision: true

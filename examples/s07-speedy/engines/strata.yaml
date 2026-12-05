@@ -1,0 +1,13 @@
+backend: strata
+terminal_version: 0.2.24
+endpoint: http://127.0.0.1:8080
+credential_env: STRATA_NATIVE_KEY
+# Values are resolved by the independent host supervisor.
+env_refs:
+  - STRATA_API_KEY
+  - STRATA_RUNTIME_DIR
+  - STRATA_PROFILE_DIR
+  - STRATA_PRESET_DIR
+  - STRATA_DRAFT_COSTS_DIR
+  - STRATA_SETTINGS_FILE
+  - STRATA_NO_HANDOVER

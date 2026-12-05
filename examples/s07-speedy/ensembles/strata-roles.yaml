@@ -1,0 +1,17 @@
+plan_version: 1
+defaults:
+  engine: strata
+models:
+  - alias: sparringpartner
+    profile: qwen-flash-iq3-s
+    sampling:
+      reasoning_effort: high
+  - alias: agent
+    target: sparringpartner
+    sampling:
+      reasoning_effort: none
+      temperature: 0.3
+      top_k: 20
+      top_p: 0.9
+      min_p: 0.1
+      repeat_penalty: 1.1
