@@ -24,6 +24,20 @@ jobs:
         run: uv sync --frozen --python 3.12
       - name: Run runtime path tests
         run: uv run --frozen python -m unittest discover -s tests -v
+      - name: Verify S08 against reviewed Speedy inputs and Windows AIW ownership APIs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $aiw = Join-Path $env:RUNNER_TEMP 's08-aiw'
+          $speedy = Join-Path $env:RUNNER_TEMP 's08-speedy'
+          git init -q $aiw
+          git -C $aiw fetch -q --depth=1 https://github.com/SomeSunlight/ai-workstation.git f5cf787482002dfa0e8361b94f3374021d686464
+          git -C $aiw checkout -q --detach FETCH_HEAD
+          git init -q $speedy
+          git -C $speedy fetch -q --depth=1 https://github.com/SomeSunlight/Llama_Dispatcher_Speedy_Win.git 256306866e7adcfc97b9700c9b4bfdcb9c7e3d26
+          git -C $speedy checkout -q --detach FETCH_HEAD
+          uv run --frozen python tests/s08_host_contract.py $aiw $speedy
       - name: Compile Dispatcher entry points
         run: uv run --frozen python -m py_compile src/dispatcher.py src/dispatcher_core.py src/runtime_paths.py src/engine_environment.py scripts/s03_live_smoke.py
       - name: Check S03 native Windows runner PowerShell syntax
@@ -34,6 +48,7 @@ jobs:
           $errors = $null
           foreach ($path in @(
             'scripts/Filesystem.ps1',
+            'scripts/s08_speedy.ps1',
             'tests/s03_cleanup.ps1',
             'scripts/s03_speedy_smoke.ps1',
             'scripts/s03_speedy_gateway.ps1',
