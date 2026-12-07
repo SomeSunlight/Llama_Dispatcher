@@ -1,6 +1,6 @@
 # S08 · One controlled Speedy handoff
 
-**Review now. Production requires separate owner approval.** The accepted S07 test stands. The change in the native declaration is Parallel 2 → Parallel 1. The change in request policy is `sparringpartner` high → medium. The agent retains none and its focused sampling. Both aliases select the existing Qwen model.
+**The owner accepted this handoff on 2026-12-07.** The [acceptance record](../STATE.md#accepted-s08-production-baseline) documents the production result. The following procedure describes the original transition and rollback. The accepted S07 test stands. The change in the native declaration is Parallel 2 → Parallel 1. The change in request policy is `sparringpartner` high → medium. The agent retains none and its focused sampling. Both aliases select the existing Qwen model.
 
 | Component | Revision and responsibility |
 | --- | --- |
@@ -8,7 +8,7 @@
 | Dispatcher S08 | Compiles that checkout, stages the snapshot into the private AIW service declaration and consumes the host receipt. |
 | [Windows AIW](https://github.com/SomeSunlight/ai-workstation/tree/f5cf787482002dfa0e8361b94f3374021d686464) | Existing native child, DPAPI environment, approved launch hashes, Process Compose dependency/readiness, verified supervisor and TCP/process-tree inventory. No AIW patch. The preflight prints the installed checkout revision. |
 
-## Now · read-only preflight
+## Read-only preflight
 
 In PowerShell 7.4+, prepare only the **test** checkouts below. Start with clean code and instance worktrees. The fetches also work with the single-branch test clone. Keep both review commits and the printed plan SHA-256 for the maintenance window.
 
@@ -16,7 +16,7 @@ In PowerShell 7.4+, prepare only the **test** checkouts below. Start with clean 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location 'C:\Services\AI\Llama_Dispatcher-Test'
-git fetch origin feature/s08-speedy-handoff
+git fetch origin refs/pull/44/head
 git switch --detach FETCH_HEAD
 git -C instances/Speedy_Win fetch https://github.com/SomeSunlight/Llama_Dispatcher_Speedy_Win.git refs/pull/4/head
 git -C instances/Speedy_Win switch --detach FETCH_HEAD
@@ -32,7 +32,7 @@ The laptop runs Hermes Agent in a NemoClaw/OpenShell sandbox. S02 sees the crede
 
 A pending identity selection or non-default Hermes policy produces `[REVIEW] S02`. The read-only preflight continues through the independent recovery checks. If those pass, the final `[BLOCKED] Other read-only checks passed` identifies the outstanding cut-over condition. A passthrough identity forwards the client’s own parameters and skips the role defaults. Multiple WebUI registrations can have the same policy; verify the active ID in the Stage DB after a request from the relevant UI.
 
-## Later · owner-authorized maintenance window only
+## Owner-authorized maintenance window
 
 1. Record the current production **code HEAD**, current AIW status, and a successful authenticated model listing on the existing Caddy `/strata/v1/models`. Set the PowerShell error preferences above. Run `aiw down`, let AIW finish its shutdown checks, then inspect `aiw ports`. Required service ports must be free. AIW retains lifecycle and retry authority.
 2. Select the reviewed Dispatcher revision under `C:\Services\AI\Llama_Dispatcher` (fetch/switch as above, or the accepted main containing it). Run `uv sync --frozen`. For a missing production `instances\Speedy_Win`, seed a **new** independent instance using the accepted staging command below. If it already exists, inspect its identity, Git state and history and use that checkout. Preserve a previously accepted combined history in place. This procedure starts from a copy of the historical Speedy stream for an empty destination. The complete S03 Stage remains separately queryable. A combined-history rebuild is a separate S06 operation.
