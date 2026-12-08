@@ -3,7 +3,7 @@
 Independent opt-in operator tool; no changes to Dispatcher core, instances, runtime policy, database or supervisor. Use existing HTTP helpers and existing PyYAML dependency. Test definitions describe intent; local endpoint selection and sampling are explicit. All payloads synthetic; reports private. Separate manual upstream installer in the existing numbered server layout; never activate or replace production binaries.
 
 - [x] Read applicable Context, accepted S08 baseline, Issue #41, existing smoke helpers and external benchmark research.
-- [ ] Implement a small declarative suite and repeatable runner (exact copy, round trip, mapping, Logseq structure, multilingual checks); reuse benchmark fixtures where feasible.
+- [x] Implement a small declarative suite and repeatable runner (exact copy, round trip, mapping, Logseq structure, multilingual checks); reuse benchmark fixtures where feasible.
 - [ ] Add focused offline tests and operator instructions for Dispatcher, direct Strata and upstream; include separate Windows installation helper.
 - [ ] Owner review and live Speedy measurements; compare effective settings and GGUF provenance before drawing conclusions.
 - [ ] Exact-head complete CI and owner-approved merge; reconcile accepted baseline.
