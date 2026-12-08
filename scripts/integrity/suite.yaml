@@ -23,6 +23,16 @@ targets:
     url: http://127.0.0.1:18041
     model: issue41
     sampling: {top_k: 20, top_p: 0.9, min_p: 0.1, repeat_penalty: 1.1}
+# External benchmark fixture is kept separate and retains exact source rows.
+execute_fixture: fixtures/execute-spell-inverse.yaml
+# Opt-in sustained mode. Generates longer variants of existing multilingual cases.
+long:
+  repeat: 10
+  max_tokens: 4096
+  copy_lines: 96
+  reverse_groups: 40
+  prose_words: 1000
+  retrieval_lines: [500, 2000]
 cases:
   - {id: copy-de, kind: copy, input: "Die Spannung beträgt −12,50 V; der Strom bleibt positiv."}
   - {id: copy-nl, kind: copy, input: "De spanning bedraagt −12,50 V; de stroom blijft positief."}
@@ -63,11 +73,3 @@ cases:
   - {id: prose-pl, kind: prose, language: Polish, scripts: [LATIN]}
   - {id: prose-ru, kind: prose, language: Russian, scripts: [CYRILLIC]}
   - {id: prose-zh, kind: prose, language: Chinese, scripts: [CJK]}
-# Original EXECUTE spell_inverse.tsv labels, rows 0,14,39,79,149.
-# https://github.com/Leukas/EXECUTE/tree/55af035613a30ef7530c27a175ad252b309b7ef7/data/tasks
-# Inputs reconstructed as space-separated characters; adapted prompt, not official score.
-execute_words:
-  eng: [the, big, she, many, sun]
-  deu: [und, glücklich, Tag, seinem, gerne]
-  spa: [una, jugar, Ben, entonces, Una]
-  rus: [Они, его, свою, для, могла]

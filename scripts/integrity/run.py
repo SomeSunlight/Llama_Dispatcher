@@ -56,9 +56,32 @@ def strict_object(value):
     return json.loads(value, object_pairs_hook=unique)
 
 
-def compile_cases(config):
+def compile_cases(config, config_dir=HERE, long=False):
     cases = []
-    for item in config["cases"]:
+    items = list(config["cases"])
+    if long:
+        settings = config["long"]
+        for original in config["cases"]:
+            item = dict(original)
+            kind = item["kind"]
+            item["id"] = "long-" + item["id"]
+            if kind == "copy":
+                item["input"] = "\n".join(
+                    f"{i:04d} [{i * (-1 if i % 2 else 1):+d}] {item['input']}"
+                    for i in range(1, settings["copy_lines"] + 1))
+            elif kind == "reverse":
+                item["input"] = " ".join(
+                    f"{i:04d} {item['input']}" for i in range(1, settings["reverse_groups"] + 1))
+            elif kind == "prose":
+                item["words"] = settings["prose_words"]
+            elif kind == "retrieval":
+                for length in settings["retrieval_lines"]:
+                    items.append({**item, "id": f"{item['id']}-{length}", "lines": length})
+                continue
+            else:
+                continue
+            items.append(item)
+    for item in items:
         case = dict(item)
         kind = case["kind"]
         value = case.get("input")
@@ -83,16 +106,19 @@ def compile_cases(config):
             prompt = "Return only the exact Target identifier, not the Other identifier.\n" + value
         elif kind == "prose":
             expected = None
-            prompt = value = (f"In {case['language']} only, write about 80 words explaining measurement "
+            prompt = value = (f"In {case['language']} only, write about {case.get('words', 80)} words explaining measurement "
                               "uncertainty in physics. No foreign words or quotations.")
         else:
             raise ValueError(f"unknown case kind: {kind}")
         cases.append({**case, "input": value, "prompt": prompt, "expected": expected})
-    for language, words in config.get("execute_words", {}).items():
-        for index, word in enumerate(words):
-            value = " ".join(word)
-            cases.append(dict(id=f"execute-{language}-{index}", kind="execute",
-                              input=value, expected=word,
+    if config.get("execute_fixture"):
+        external = yaml.safe_load((config_dir / config["execute_fixture"]).read_text(encoding="utf-8"))
+        source = external["source"]
+        for row in external["cases"]:
+            value = row["input"]
+            cases.append(dict(id=f"execute-{row['language']}-{row['row']}", kind="execute",
+                              input=value, expected=row["expected"],
+                              source={**source, "language": row["language"], "row": row["row"]},
                               prompt="Join the separated characters into one word. Return only the word.\n"+value))
     if not cases or len({c["id"] for c in cases}) != len(cases):
         raise ValueError("empty suite or duplicate case ID")
@@ -217,7 +243,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", nargs="?", default="dispatcher")
     parser.add_argument("--config", type=Path, default=HERE/"suite.yaml")
-    parser.add_argument("--quick", action="store_true", help="One repetition, nonstream only")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--quick", action="store_true", help="One repetition, nonstream only")
+    mode.add_argument("--long", action="store_true", help="Sustained workload with long inputs and outputs")
+    parser.add_argument("--repeat", type=int, help="Override repetition count")
     parser.add_argument("--case", help="Only matching case IDs (substring)")
     parser.add_argument("--out", type=Path, default=Path(os.getenv("LOCALAPPDATA", str(Path.home())))/
                         "Llama_Dispatcher"/"integrity")
@@ -226,7 +255,7 @@ def main(argv=None):
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     if config["schema_version"] != 1:
         parser.error("unsupported suite schema")
-    cases = [c for c in compile_cases(config) if not args.case or args.case in c["id"]]
+    cases = [c for c in compile_cases(config, args.config.resolve().parent, args.long) if not args.case or args.case in c["id"]]
     if not cases:
         parser.error("no selected cases")
     if args.list:
@@ -237,7 +266,10 @@ def main(argv=None):
     params = {**config["sampling"], **target.get("sampling", {})}
     if set(params)-ALLOWED_PARAMS:
         parser.error("unsupported sampling parameter")
-    repeat = 1 if args.quick else config["repeat"]
+    if args.long:
+        params["max_tokens"] = config["long"]["max_tokens"]
+    repeat = args.repeat if args.repeat is not None else (
+        1 if args.quick else config["long"]["repeat"] if args.long else config["repeat"])
     modes = [False] if args.quick else config["stream"]
     timeout = config["timeout"]
     if not isinstance(repeat, int) or repeat < 1 or not modes or any(type(m) is not bool for m in modes) or timeout <= 0:
@@ -264,10 +296,10 @@ def main(argv=None):
     folder.mkdir(parents=True)
     manifest = {"git": git_identity(), "target": args.target, "url": base, "model": target["model"],
                 "requested_parameters": params, "dispatcher_preview": preview, "repeat": repeat,
-                "stream": modes, "fixture_sha256": hashlib.sha256(js(cases).encode()).hexdigest(),
+                "stream": modes, "long": args.long, "fixture_sha256": hashlib.sha256(js(cases).encode()).hexdigest(),
                 "cases": cases, "engine_effective_settings": None}
     (folder/"manifest.json").write_text(js(manifest), encoding="utf-8")
-    counts, groups = Counter(), Counter()
+    counts, groups, tokens = Counter(), Counter(), Counter()
     fields = ["id", "repeat", "stream", "stage", "outcome", "input", "expected",
               "actual", "unexpected_scripts", "roundtrip_pass", "error"]
     def one(case, stage, repetition, stream):
@@ -292,6 +324,14 @@ def main(argv=None):
                     csv_row[key] = "'"+value
             writer.writerow(csv_row)
             table.flush()
+            usage = row.get("usage") or {}
+            if isinstance(usage, dict):
+                for field in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    if type(usage.get(field)) is int and usage[field] >= 0:
+                        tokens[field] += usage[field]
+                        tokens[field + "_reported_requests"] += 1
+            if "duration_s" in row:
+                tokens["requests"] += 1
             counts[row["outcome"]] += 1
             groups[(row["id"], row["stream"], row["stage"], row["outcome"])] += 1
             if row["outcome"] not in {"pass", "unscored_prose"}:
@@ -311,11 +351,11 @@ def main(argv=None):
                             second = {**case, "stage": 2, "repeat": repetition, "stream": stream,
                                       "outcome": "skipped_stage", "roundtrip_pass": False}
                         record(second)
-    summary = {"counts": dict(counts), "by_case": [
+    summary = {"counts": dict(counts), "observed_token_usage": dict(tokens), "by_case": [
         dict(id=k[0], stream=k[1], stage=k[2], outcome=k[3], count=v)
         for k,v in sorted(groups.items())]}
     (folder/"summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    print(js(dict(counts)), flush=True)
+    print(js({"counts": dict(counts), "observed_token_usage": dict(tokens)}), flush=True)
     print(folder)
     return int(any(k not in {"pass", "unscored_prose"} for k in counts))
 

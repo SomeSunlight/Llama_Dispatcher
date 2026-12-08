@@ -6,6 +6,14 @@ OpenAI-compatible endpoint. There are no new dependencies. Use the existing
 locked uv environment. A YAML file describes the cases and explicitly requested
 settings, not production defaults. Do not put private notes or keys in it.
 
+## Test case origins
+
+| Source | Actual test data | Use |
+| --- | --- | --- |
+| **EXECUTE (published benchmark)** | [Exact original inputs and labels](fixtures/execute-spell-inverse.yaml) | 20 cases, four languages; pinned upstream commit, file and row for every example |
+| Dispatcher #41 (own fixtures) | [suite.yaml](suite.yaml) | Multilingual copy, reversal, associations, Logseq, prose and synthetic retrieval |
+| LCB / RULER | Research links below | Inspiration only; no official LCB or RULER results |
+
 ## Operator review
 
 From the reviewed Git checkout (owner's usual path
@@ -19,7 +27,23 @@ uv run --frozen python scripts/integrity/run.py dispatcher --quick
 uv run --frozen python scripts/integrity/run.py strata --quick
 ```
 
-Omit `--quick` for three repetitions, streaming and nonstreaming. Add
+Omit `--quick` for three repetitions, streaming and nonstreaming.
+For the sustained workload use:
+
+```powershell
+uv run --frozen python scripts/integrity/run.py dispatcher --long
+uv run --frozen python scripts/integrity/run.py strata --long --repeat 20
+```
+
+Long mode includes the original cases plus generated multilingual variants:
+96 numbered copy lines with signed numbers, 40 indexed reverse-word groups,
+1,000-word prose requests and retrieval from 500/2,000 lines. Defaults: ten
+repetitions, both stream modes, 4,096 maximum generation tokens. Configure
+the sizes and repeats in `suite.yaml`; allow sufficient engine context (e.g.
+64K for the longest prompts), not the short 8K upstream smoke context.
+The summary reports token totals only where the API returned usage, including
+coverage per field. Missing usage is not zero. These are sequential sustained
+requests, not a concurrency experiment. Add
 `--case reverse-de` for a narrow rerun. The Dispatcher endpoint defaults to 8001,
 Strata 8080, isolated upstream 18041. Existing keys are read from process
 environment (names in YAML) or prompted securely once per command. No key in
@@ -76,7 +100,7 @@ and MTP changes are separate owner-approved experiments, not probe behavior.
 - [LCB](https://github.com/Cohere-Labs-Community/language-confusion): multilingual
   language confusion; script alarms are deliberately a much smaller proxy.
 - [EXECUTE](https://github.com/Leukas/EXECUTE/tree/55af035613a30ef7530c27a175ad252b309b7ef7):
-  20 selected original inverse-spelling examples in suite.yaml; adapted prompts,
+  20 selected original inverse-spelling examples in the separately linked fixture; adapted prompts,
   not published benchmark scoring.
 - [RULER](https://github.com/NVIDIA/RULER): long-context retrieval methodology;
   this suite includes a small synthetic retrieval fixture, not the official suite.
@@ -87,6 +111,6 @@ and MTP changes are separate owner-approved experiments, not probe behavior.
   similar reported Hermes/Qwen symptoms, not a confirmed cause.
 
 The initial probe is sequential; actual concurrency, deterministic
-mock end-to-end transport tests through Dispatcher, full LCB/RULER, long-context
+mock end-to-end transport tests through Dispatcher, full LCB/RULER, larger context
 sweeps and calibrated error rates remain follow-ups if the baseline warrants
 them. No proof of token corruption or real Speedy reproduction yet.

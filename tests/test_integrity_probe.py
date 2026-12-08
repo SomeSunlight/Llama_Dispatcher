@@ -28,6 +28,20 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual(probe.score(c, {"actual": c["input"], "finish": "stop"})[0], "mismatch")
         self.assertEqual(probe.score(c, {"actual": c["expected"], "finish": "stop"})[0], "pass")
 
+    def test_long_and_external_provenance(self):
+        config = yaml.safe_load((ROOT/"scripts/integrity/suite.yaml").read_text(encoding="utf-8"))
+        cases = {c["id"]: c for c in probe.compile_cases(config, long=True)}
+        self.assertEqual(len(cases), 74)
+        self.assertEqual(len(cases["long-copy-de"]["input"].splitlines()), 96)
+        self.assertEqual(probe.reverse(cases["long-reverse-nl"]["expected"]),
+                         cases["long-reverse-nl"]["input"])
+        self.assertIn("1000 words", cases["long-prose-de"]["prompt"])
+        self.assertIn("Unrelated entry 01999", cases["long-retrieval-2000"]["input"])
+        source = cases["execute-deu-14"]
+        self.assertEqual(source["input"], "g l ü c k l i c h")
+        self.assertEqual(source["expected"], "glücklich")
+        self.assertEqual(source["source"]["row"], 14)
+
     def test_mapping_and_scripts(self):
         case = {"expected": {"A": "+1", "B": "-2"}}
         for actual in ('{"A":"-2","B":"+1"}', '{"A":"+1","A":"+1","B":"-2"}', '{"A":1,"B":-2}'):
