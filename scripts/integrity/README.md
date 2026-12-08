@@ -1,0 +1,92 @@
+# Inference integrity probe — Issue #41
+
+This opt-in tool is not part of Dispatcher execution, instances, telemetry or
+the AIW lifecycle. It sends synthetic prompts to an already running loopback
+OpenAI-compatible endpoint. There are no new dependencies. Use the existing
+locked uv environment. A YAML file describes the cases and explicitly requested
+settings, not production defaults. Do not put private notes or keys in it.
+
+## Operator review
+
+From the reviewed Git checkout (owner's usual path
+`C:\llama.cpp\Llama_Dispatcher`; use a separate checkout/worktree if the existing
+one is serving production):
+
+```powershell
+uv sync --frozen
+uv run --frozen python scripts/integrity/run.py --list
+uv run --frozen python scripts/integrity/run.py dispatcher --quick
+uv run --frozen python scripts/integrity/run.py strata --quick
+```
+
+Omit `--quick` for three repetitions, streaming and nonstreaming. Add
+`--case reverse-de` for a narrow rerun. The Dispatcher endpoint defaults to 8001,
+Strata 8080, isolated upstream 18041. Existing keys are read from process
+environment (names in YAML) or prompted securely once per command. No key in
+YAML or command lines. Use a separate private config via `--config PATH` if
+necessary; do not commit local changes or secrets. Check the Dispatcher preview
+against direct settings; the agent sampling values are *test intent*, not a
+replacement for instance policy.
+
+Reports under `%LOCALAPPDATA%\Llama_Dispatcher\integrity` are never committed:
+manifest (Git revision, cases and requested settings), JSONL (input, expected,
+actual, raw response and reasoning), CSV (Excel-safe; JSONL is authoritative),
+summary JSON (counts per case, stream and stage). Failed checks return exit 1
+after all cases. Free prose without unexpected script is unscored; this is not
+language identification, so English intrusions into Dutch may go undetected.
+Exact text and mappings are strict; reverse stage two uses actual stage one and
+must recover the original, but stage one must also match its own computed
+reference. HTTP/parse/truncation are separate from semantic mismatches. No
+inference on real Logseq data.
+
+## Independent upstream installation (PowerShell 7)
+
+```powershell
+.\scripts\integrity\Install-Upstream.ps1 -Preview
+.\scripts\integrity\Install-Upstream.ps1
+```
+
+Default root `C:\Services\AI\server`; scans existing server_NN names, selects
+highest plus one, e.g. `server_08_CUDA_12_4_b12345` (illustrative tag).
+Latest official release at execution time, optional `-Tag`, `-Cuda` and
+`-Root`. Verifies official archive digests, version and CUDA device discovery.
+Archives and install receipt retained; on failure the unique stage is retained
+rather than deleting anything. Never changes PATH, instance YAML, services,
+or old binaries. No automatic activation. Windows live test pending.
+
+After testing Strata, deliberately stop the AIW stack in a maintenance window,
+check `aiw ports` and `nvidia-smi`, then start the new binary manually with the
+original compatible GGUF (not a Strata pack). Record the actual release, GGUF
+shard hashes, effective context, cache types, GPU/CPU placement, reasoning and
+speculation settings. Consult the downloaded binary's --help; use the same
+template and comparable settings where feasible. Start on loopback port 18041
+with alias issue41, one slot and no speculation, then:
+
+```powershell
+uv run --frozen python scripts/integrity/run.py upstream
+```
+
+Stop only the manual upstream process, restore AIW with `aiw up` and verify
+status. Never load both models on the same GPU simultaneously. The comparison
+is not controlled until provenance and effective settings match. Context/cache
+and MTP changes are separate owner-approved experiments, not probe behavior.
+
+## Research and reuse
+
+- [LCB](https://github.com/Cohere-Labs-Community/language-confusion): multilingual
+  language confusion; script alarms are deliberately a much smaller proxy.
+- [EXECUTE](https://github.com/Leukas/EXECUTE/tree/55af035613a30ef7530c27a175ad252b309b7ef7):
+  20 selected original inverse-spelling examples in suite.yaml; adapted prompts,
+  not published benchmark scoring.
+- [RULER](https://github.com/NVIDIA/RULER): long-context retrieval methodology;
+  this suite includes a small synthetic retrieval fixture, not the official suite.
+- [Strata details](https://github.com/Niko1221/Strata/blob/main/docs/DETAILS.md):
+  differing IQ kernel rounding and adaptive paths; verify installed flags before
+  running controlled MTP/cache/kernel experiments.
+- [Strata #5705](https://github.com/Niko1221/Strata/issues/5705):
+  similar reported Hermes/Qwen symptoms, not a confirmed cause.
+
+The initial probe is sequential; actual concurrency, deterministic
+mock end-to-end transport tests through Dispatcher, full LCB/RULER, long-context
+sweeps and calibrated error rates remain follow-ups if the baseline warrants
+them. No proof of token corruption or real Speedy reproduction yet.
