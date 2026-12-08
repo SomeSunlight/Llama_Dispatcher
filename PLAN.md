@@ -4,7 +4,8 @@ Independent opt-in operator tool; no changes to Dispatcher core, instances, runt
 
 - [x] Read applicable Context, accepted S08 baseline, Issue #41, existing smoke helpers and external benchmark research.
 - [x] Implement a small declarative suite and repeatable runner (exact copy, round trip, mapping, Logseq structure, multilingual checks); reuse benchmark fixtures where feasible.
-- [ ] Add focused offline tests and operator instructions for Dispatcher, direct Strata and upstream; include separate Windows installation helper.
+- [x] Add focused offline test code, operator instructions and numbered Windows installation helper; execution/CI remains the next gate.
+- [ ] Run focused offline tests and inspect CI; validate installer on Speedy before relying on it.
 - [ ] Owner review and live Speedy measurements; compare effective settings and GGUF provenance before drawing conclusions.
 - [ ] Exact-head complete CI and owner-approved merge; reconcile accepted baseline.
 
