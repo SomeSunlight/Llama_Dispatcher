@@ -6,6 +6,7 @@ Independent opt-in operator tool; no changes to Dispatcher core, instances, runt
 - [x] Implement a small declarative suite and repeatable runner (exact copy, round trip, mapping, Logseq structure, multilingual checks); reuse benchmark fixtures where feasible.
 - [x] Add focused offline test code, operator instructions and numbered Windows installation helper; execution/CI remains the next gate.
 - [x] Owner refinement: separate explicitly attributed EXECUTE fixtures; add optional sustained workload with long prompts/answers, configurable repetitions and token-volume reporting.
+- [ ] Speedy feedback: add a bounded diagnostic profile for short A/B iterations, stop after a few failures, show progress for every request and retain partial summaries on interruption. Keep sustained mode explicitly opt-in.
 - [ ] Run focused offline tests and inspect CI; validate installer on Speedy before relying on it.
 - [ ] Owner review and live Speedy measurements; compare effective settings and GGUF provenance before drawing conclusions.
 - [ ] Exact-head complete CI and owner-approved merge; reconcile accepted baseline.
