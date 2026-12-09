@@ -25,6 +25,17 @@ targets:
     sampling: {top_k: 20, top_p: 0.9, min_p: 0.1, repeat_penalty: 1.1}
 # External benchmark fixture is kept separate and retains exact source rows.
 execute_fixture: fixtures/execute-spell-inverse.yaml
+# Short diagnosis before a sustained verification run. No reversal exercises by default.
+diagnostic:
+  repeat: 1
+  stream: [false]
+  max_tokens: 768
+  stop_after: 3
+  copy_lines: 16
+  reverse_groups: 4
+  prose_words: 200
+  retrieval_lines: [100]
+  cases: [association, logseq, long-copy-de, long-copy-nl, long-prose-de, long-prose-nl, long-retrieval-100, execute-deu-14, execute-eng-14]
 # Opt-in sustained mode. Generates longer variants of existing multilingual cases.
 long:
   repeat: 10

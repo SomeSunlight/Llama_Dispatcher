@@ -56,11 +56,11 @@ def strict_object(value):
     return json.loads(value, object_pairs_hook=unique)
 
 
-def compile_cases(config, config_dir=HERE, long=False):
+def compile_cases(config, config_dir=HERE, long=False, diagnostic=False):
     cases = []
     items = list(config["cases"])
-    if long:
-        settings = config["long"]
+    if long or diagnostic:
+        settings = config["diagnostic" if diagnostic else "long"]
         for original in config["cases"]:
             item = dict(original)
             kind = item["kind"]
@@ -120,6 +120,12 @@ def compile_cases(config, config_dir=HERE, long=False):
                               input=value, expected=row["expected"],
                               source={**source, "language": row["language"], "row": row["row"]},
                               prompt="Join the separated characters into one word. Return only the word.\n"+value))
+    if diagnostic:
+        by_id = {case["id"]: case for case in cases}
+        selected = config["diagnostic"]["cases"]
+        if not isinstance(selected, list) or any(key not in by_id for key in selected):
+            raise ValueError("unknown diagnostic case")
+        cases = [by_id[key] for key in selected]
     if not cases or len({c["id"] for c in cases}) != len(cases):
         raise ValueError("empty suite or duplicate case ID")
     return cases
@@ -245,8 +251,10 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, default=HERE/"suite.yaml")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--quick", action="store_true", help="One repetition, nonstream only")
+    mode.add_argument("--diagnostic", action="store_true", help="Bounded troubleshooting profile")
     mode.add_argument("--long", action="store_true", help="Sustained workload with long inputs and outputs")
     parser.add_argument("--repeat", type=int, help="Override repetition count")
+    parser.add_argument("--stop-after", type=int, help="Stop after this many failed checks (0 = disabled)")
     parser.add_argument("--case", help="Only matching case IDs (substring)")
     parser.add_argument("--out", type=Path, default=Path(os.getenv("LOCALAPPDATA", str(Path.home())))/
                         "Llama_Dispatcher"/"integrity")
@@ -255,7 +263,7 @@ def main(argv=None):
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     if config["schema_version"] != 1:
         parser.error("unsupported suite schema")
-    cases = [c for c in compile_cases(config, args.config.resolve().parent, args.long) if not args.case or args.case in c["id"]]
+    cases = [c for c in compile_cases(config, args.config.resolve().parent, args.long, args.diagnostic) if not args.case or args.case in c["id"]]
     if not cases:
         parser.error("no selected cases")
     if args.list:
@@ -266,11 +274,14 @@ def main(argv=None):
     params = {**config["sampling"], **target.get("sampling", {})}
     if set(params)-ALLOWED_PARAMS:
         parser.error("unsupported sampling parameter")
-    if args.long:
-        params["max_tokens"] = config["long"]["max_tokens"]
-    repeat = args.repeat if args.repeat is not None else (
-        1 if args.quick else config["long"]["repeat"] if args.long else config["repeat"])
-    modes = [False] if args.quick else config["stream"]
+    profile = config["diagnostic"] if args.diagnostic else config["long"] if args.long else config
+    if args.long or args.diagnostic:
+        params["max_tokens"] = profile["max_tokens"]
+    repeat = args.repeat if args.repeat is not None else (1 if args.quick else profile["repeat"])
+    modes = [False] if args.quick else profile.get("stream", config["stream"])
+    stop_after = args.stop_after if args.stop_after is not None else profile.get("stop_after", 0)
+    if type(stop_after) is not int or stop_after < 0:
+        parser.error("stop-after must be a nonnegative integer")
     timeout = config["timeout"]
     if not isinstance(repeat, int) or repeat < 1 or not modes or any(type(m) is not bool for m in modes) or timeout <= 0:
         parser.error("invalid run settings")
@@ -296,13 +307,24 @@ def main(argv=None):
     folder.mkdir(parents=True)
     manifest = {"git": git_identity(), "target": args.target, "url": base, "model": target["model"],
                 "requested_parameters": params, "dispatcher_preview": preview, "repeat": repeat,
-                "stream": modes, "long": args.long, "fixture_sha256": hashlib.sha256(js(cases).encode()).hexdigest(),
+                "stream": modes, "long": args.long, "diagnostic": args.diagnostic, "stop_after": stop_after,
+                "deterministic_env_requested_in_client": os.getenv("STRATA_DETERMINISTIC"), "fixture_sha256": hashlib.sha256(js(cases).encode()).hexdigest(),
                 "cases": cases, "engine_effective_settings": None}
     (folder/"manifest.json").write_text(js(manifest), encoding="utf-8")
     counts, groups, tokens = Counter(), Counter(), Counter()
+    planned = repeat * len(modes) * sum(2 if c["kind"] == "reverse" else 1 for c in cases)
+    started = time.monotonic()
+    interrupted = False
+    stopped = False
+    print(f"Plan: up to {planned} requests; stop after {stop_after or 'unlimited'} failed checks.", flush=True)
+    print(f"Reports: {folder}", flush=True)
+    def failures():
+        return sum(v for k,v in counts.items() if k not in {"pass", "unscored_prose", "skipped_stage"})
     fields = ["id", "repeat", "stream", "stage", "outcome", "input", "expected",
               "actual", "unexpected_scripts", "roundtrip_pass", "error"]
     def one(case, stage, repetition, stream):
+        print(f"[{sum(counts.values())+1}/{planned}] {case['id']} repeat={repetition} "
+              f"stream={stream} stage={stage} ...", flush=True)
         result = call(base, token, payload(case["prompt"], stream), timeout)
         outcome, foreign = score(case, result)
         return {**case, **result, "stage": stage, "repeat": repetition, "stream": stream,
@@ -334,30 +356,45 @@ def main(argv=None):
                 tokens["requests"] += 1
             counts[row["outcome"]] += 1
             groups[(row["id"], row["stream"], row["stage"], row["outcome"])] += 1
-            if row["outcome"] not in {"pass", "unscored_prose"}:
-                print(f"{row['outcome']} {row['id']} repeat={row['repeat']} stream={row['stream']} stage={row['stage']}", flush=True)
-        for repetition in range(1, repeat+1):
-            for stream in modes:
-                for case in cases:
-                    first = one(case, 1, repetition, stream)
-                    record(first)
-                    if case["kind"] == "reverse":
-                        if first.get("actual") and first["outcome"] in {"pass", "mismatch"}:
-                            second = one({**case, "input": first["actual"], "prompt": REVERSE+first["actual"],
-                                          "expected": case["input"]}, 2, repetition, stream)
-                            second["roundtrip_pass"] = first["outcome"] == second["outcome"] == "pass"
-                            second["local_inverse_expected"] = reverse(first["actual"])
-                        else:
-                            second = {**case, "stage": 2, "repeat": repetition, "stream": stream,
-                                      "outcome": "skipped_stage", "roundtrip_pass": False}
-                        record(second)
-    summary = {"counts": dict(counts), "observed_token_usage": dict(tokens), "by_case": [
+            print(f"  {row['outcome']} | {row.get('duration_s', 0):.1f}s | "
+                  f"elapsed {time.monotonic()-started:.0f}s | failed checks {failures()}", flush=True)
+        try:
+            for repetition in range(1, repeat+1):
+                if stopped:
+                    break
+                for stream in modes:
+                    if stopped:
+                        break
+                    for case in cases:
+                        first = one(case, 1, repetition, stream)
+                        record(first)
+                        if case["kind"] == "reverse":
+                            if first.get("actual") and first["outcome"] in {"pass", "mismatch"}:
+                                second = one({**case, "input": first["actual"], "prompt": REVERSE+first["actual"],
+                                              "expected": case["input"]}, 2, repetition, stream)
+                                second["roundtrip_pass"] = first["outcome"] == second["outcome"] == "pass"
+                                second["local_inverse_expected"] = reverse(first["actual"])
+                            else:
+                                second = {**case, "stage": 2, "repeat": repetition, "stream": stream,
+                                          "outcome": "skipped_stage", "roundtrip_pass": False}
+                            record(second)
+                        if stop_after and failures() >= stop_after:
+                            stopped = sum(counts.values()) < planned
+                            if stopped:
+                                break
+        except KeyboardInterrupt:
+            interrupted = True
+            print("\nInterrupted by operator; preserving completed results.", flush=True)
+    summary = {"counts": dict(counts), "observed_token_usage": dict(tokens),
+               "status": "interrupted" if interrupted else "failure_limit" if stopped else "completed",
+               "planned_checks": planned, "completed_checks": sum(counts.values()),
+               "elapsed_s": round(time.monotonic()-started, 3), "by_case": [
         dict(id=k[0], stream=k[1], stage=k[2], outcome=k[3], count=v)
         for k,v in sorted(groups.items())]}
     (folder/"summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(js({"counts": dict(counts), "observed_token_usage": dict(tokens)}), flush=True)
     print(folder)
-    return int(any(k not in {"pass", "unscored_prose"} for k in counts))
+    return 130 if interrupted else int(any(k not in {"pass", "unscored_prose"} for k in counts))
 
 
 if __name__ == "__main__":

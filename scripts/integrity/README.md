@@ -27,8 +27,30 @@ uv run --frozen python scripts/integrity/run.py dispatcher --quick
 uv run --frozen python scripts/integrity/run.py strata --quick
 ```
 
+### First diagnose, then verify
+
+Start with a short A/B comparison, not the long stability run:
+
+```powershell
+uv run --frozen python scripts/integrity/run.py strata --diagnostic --out "$HOME/Integrity-A-short"
+# After restarting Strata with the intended alternate mode:
+uv run --frozen python scripts/integrity/run.py strata --diagnostic --out "$HOME/Integrity-B-short"
+```
+
+The YAML diagnostic profile selects nine requests, once, nonstreaming, with
+a 768-token cap per answer, and stops after three failed checks. It focuses on
+copying, signed numbers, Logseq, retrieval, prose and two EXECUTE examples;
+word reversal is excluded because its systematic task errors swamp diagnosis.
+Use `--stop-after 0` to force the same complete workload in both modes.
+Progress is printed before and after each request, including the planned
+count and elapsed time. Ctrl+C preserves completed rows and writes a partial
+summary with its status. A client-side deterministic environment setting is
+recorded as intent only, not proof of effective engine state. Confirm the
+actual mode in the native startup log. A clean short run does not establish
+long-run stability.
+
 Omit `--quick` for three repetitions, streaming and nonstreaming.
-For the sustained workload use:
+Only after troubleshooting, for the sustained workload use:
 
 ```powershell
 uv run --frozen python scripts/integrity/run.py dispatcher --long

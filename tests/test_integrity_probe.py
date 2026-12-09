@@ -42,6 +42,35 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual(source["expected"], "glücklich")
         self.assertEqual(source["source"]["row"], 14)
 
+    def test_diagnostic_budget_and_partial_results(self):
+        config = yaml.safe_load((ROOT/"scripts/integrity/suite.yaml").read_text(encoding="utf-8"))
+        cases = probe.compile_cases(config, diagnostic=True)
+        self.assertEqual(len(cases), 9)
+        self.assertFalse(any(c["kind"] == "reverse" for c in cases))
+        self.assertEqual(len(next(c for c in cases if c["id"] == "long-copy-de")["input"].splitlines()), 16)
+        def exchange(base, route, token, body=None, timeout=15):
+            return '{"data":[{"id":"issue41"}]}'
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(probe, "exchange", exchange), patch.object(
+                    probe, "call", return_value={"actual":"bad","finish":"stop","duration_s":0.1}) as call:
+                code = probe.main(["upstream","--diagnostic","--out",directory])
+            self.assertEqual(code, 1)
+            self.assertEqual(call.call_count, 3)
+            folder = next(Path(directory).iterdir())
+            summary = json.loads((folder/"summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["status"], "failure_limit")
+            self.assertEqual(summary["planned_checks"], 9)
+            self.assertEqual(summary["completed_checks"], 3)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(probe, "exchange", exchange), patch.object(
+                    probe, "call", side_effect=[{"actual":"bad","finish":"stop"}, KeyboardInterrupt()]):
+                code = probe.main(["upstream","--diagnostic","--out",directory])
+            self.assertEqual(code, 130)
+            folder = next(Path(directory).iterdir())
+            summary = json.loads((folder/"summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["status"], "interrupted")
+            self.assertEqual(summary["completed_checks"], 1)
+
     def test_mapping_and_scripts(self):
         case = {"expected": {"A": "+1", "B": "-2"}}
         for actual in ('{"A":"-2","B":"+1"}', '{"A":"+1","A":"+1","B":"-2"}', '{"A":1,"B":-2}'):
