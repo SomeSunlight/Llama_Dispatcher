@@ -71,6 +71,16 @@ class IntegrityTests(unittest.TestCase):
             self.assertEqual(summary["status"], "interrupted")
             self.assertEqual(summary["completed_checks"], 1)
 
+    def test_console_failure_color(self):
+        for outcome in ("mismatch", "script_alert", "request_error", "truncated", "incomplete"):
+            self.assertEqual(probe.console_outcome("example", outcome, True),
+                             "\x1b[31;1mexample\x1b[0m")
+            self.assertEqual(probe.console_outcome("example", outcome, False), "example")
+        for outcome in ("pass", "unscored_prose", "skipped_stage"):
+            self.assertEqual(probe.console_outcome("example", outcome, True), "example")
+        with patch.dict(os.environ, {"NO_COLOR": "1"}):
+            self.assertFalse(probe.console_color_enabled())
+
     def test_mapping_and_scripts(self):
         case = {"expected": {"A": "+1", "B": "-2"}}
         for actual in ('{"A":"-2","B":"+1"}', '{"A":"+1","A":"+1","B":"-2"}', '{"A":1,"B":-2}'):

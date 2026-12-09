@@ -245,6 +245,33 @@ def git_identity():
             ("detached" if commit else None), "dirty": bool(status) if status is not None else None}
 
 
+def console_color_enabled():
+    if "NO_COLOR" in os.environ or not sys.stdout.isatty() or os.getenv("TERM") == "dumb":
+        return False
+    if os.name != "nt":
+        return True
+    # Enable virtual terminal processing on a real Windows console.
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetStdHandle.argtypes = [wintypes.DWORD]
+    kernel.GetStdHandle.restype = wintypes.HANDLE
+    kernel.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel.GetConsoleMode.restype = wintypes.BOOL
+    kernel.SetConsoleMode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.SetConsoleMode.restype = wintypes.BOOL
+    handle = kernel.GetStdHandle(wintypes.DWORD(-11))
+    mode = wintypes.DWORD()
+    return bool(kernel.GetConsoleMode(handle, ctypes.byref(mode)) and
+                kernel.SetConsoleMode(handle, mode.value | 4))
+
+
+def console_outcome(text, outcome, color):
+    if color and outcome not in {"pass", "unscored_prose", "skipped_stage"}:
+        return "\x1b[31;1m" + text + "\x1b[0m"
+    return text
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", nargs="?", default="dispatcher")
@@ -314,6 +341,7 @@ def main(argv=None):
     counts, groups, tokens = Counter(), Counter(), Counter()
     planned = repeat * len(modes) * sum(2 if c["kind"] == "reverse" else 1 for c in cases)
     started = time.monotonic()
+    color = console_color_enabled()
     interrupted = False
     stopped = False
     print(f"Plan: up to {planned} requests; stop after {stop_after or 'unlimited'} failed checks.", flush=True)
@@ -356,8 +384,9 @@ def main(argv=None):
                 tokens["requests"] += 1
             counts[row["outcome"]] += 1
             groups[(row["id"], row["stream"], row["stage"], row["outcome"])] += 1
-            print(f"  {row['outcome']} | {row.get('duration_s', 0):.1f}s | "
-                  f"elapsed {time.monotonic()-started:.0f}s | failed checks {failures()}", flush=True)
+            message = (f"  {row['outcome']} | {row.get('duration_s', 0):.1f}s | "
+                       f"elapsed {time.monotonic()-started:.0f}s | failed checks {failures()}")
+            print(console_outcome(message, row["outcome"], color), flush=True)
         try:
             for repetition in range(1, repeat+1):
                 if stopped:

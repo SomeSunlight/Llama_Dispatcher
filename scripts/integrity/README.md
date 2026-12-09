@@ -43,7 +43,8 @@ copying, signed numbers, Logseq, retrieval, prose and two EXECUTE examples;
 word reversal is excluded because its systematic task errors swamp diagnosis.
 Use `--stop-after 0` to force the same complete workload in both modes.
 Progress is printed before and after each request, including the planned
-count and elapsed time. Ctrl+C preserves completed rows and writes a partial
+count and elapsed time. Failed outcomes are red in supported interactive
+terminals (plain text when redirected or NO_COLOR is set). Ctrl+C preserves completed rows and writes a partial
 summary with its status. A client-side deterministic environment setting is
 recorded as intent only, not proof of effective engine state. Confirm the
 actual mode in the native startup log. A clean short run does not establish
