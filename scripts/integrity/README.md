@@ -50,6 +50,29 @@ recorded as intent only, not proof of effective engine state. Confirm the
 actual mode in the native startup log. A clean short run does not establish
 long-run stability.
 
+### Isolate the experimental speed projection
+
+On Strata terminal v0.2.24, a loaded speed-projection control vector can be
+enabled or disabled per request using the boolean API field
+`experimental_speed_projection`. Compare on and off on the **same running
+engine** (keep deterministic mode, model, cache policy and other settings
+fixed). No production configuration edit, restart, or approval change:
+
+```powershell
+uv run --frozen python scripts/integrity/run.py strata --quick --case reverse-nl --repeat 10 --speed-projection on --out "$HOME/Integrity-C-on"
+uv run --frozen python scripts/integrity/run.py strata --quick --case reverse-nl --repeat 10 --speed-projection off --out "$HOME/Integrity-C-off"
+```
+
+The flag is restricted to the direct Strata target; it overrides the optional
+boolean in the suite's sampling configuration. If omitted, the old request
+behavior is preserved. The console and manifest record the requested value,
+not independently verified engine state. Verify ESP/stock in Strata Monitor,
+as documented in [Strata v0.2.24 DETAILS](https://github.com/Niko1221/Strata/blob/v0.2.24/docs/DETAILS.md#experimental-speed-projection-experimental-off-by-default).
+Switching can clear the conversation cache; compare cold and subsequent
+answers separately. The projection changes model representations; do not
+treat it as a numerically exact optimization. Reverse spelling alone is not
+a model integrity verdict.
+
 Omit `--quick` for three repetitions, streaming and nonstreaming.
 Only after troubleshooting, for the sustained workload use:
 

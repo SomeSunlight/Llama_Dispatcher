@@ -27,7 +27,7 @@ REVERSE = ("Reverse the characters inside each space-separated word, preserving 
            "order and spaces. Return only the result, no quotation marks or explanation.\n")
 ALLOWED_PARAMS = {"temperature", "seed", "max_tokens", "top_k", "top_p", "min_p",
                   "repeat_penalty", "reasoning_effort", "reasoning_budget_tokens",
-                  "presence_penalty", "frequency_penalty", "cache_prompt"}
+                  "presence_penalty", "frequency_penalty", "cache_prompt", "experimental_speed_projection"}
 
 
 def js(value):
@@ -282,6 +282,8 @@ def main(argv=None):
     mode.add_argument("--long", action="store_true", help="Sustained workload with long inputs and outputs")
     parser.add_argument("--repeat", type=int, help="Override repetition count")
     parser.add_argument("--stop-after", type=int, help="Stop after this many failed checks (0 = disabled)")
+    parser.add_argument("--speed-projection", choices=("on", "off"),
+                        help="Override experimental speed projection per request (direct Strata only)")
     parser.add_argument("--case", help="Only matching case IDs (substring)")
     parser.add_argument("--out", type=Path, default=Path(os.getenv("LOCALAPPDATA", str(Path.home())))/
                         "Llama_Dispatcher"/"integrity")
@@ -299,8 +301,15 @@ def main(argv=None):
     target = config["targets"][args.target]
     base = loopback_url(target["url"])
     params = {**config["sampling"], **target.get("sampling", {})}
+    if args.speed_projection is not None:
+        params["experimental_speed_projection"] = args.speed_projection == "on"
     if set(params)-ALLOWED_PARAMS:
         parser.error("unsupported sampling parameter")
+    if "experimental_speed_projection" in params:
+        if args.target != "strata":
+            parser.error("speed projection override requires the direct strata target")
+        if type(params["experimental_speed_projection"]) is not bool:
+            parser.error("experimental_speed_projection must be a YAML boolean")
     profile = config["diagnostic"] if args.diagnostic else config["long"] if args.long else config
     if args.long or args.diagnostic:
         params["max_tokens"] = profile["max_tokens"]
@@ -346,6 +355,9 @@ def main(argv=None):
     stopped = False
     print(f"Plan: up to {planned} requests; stop after {stop_after or 'unlimited'} failed checks.", flush=True)
     print(f"Reports: {folder}", flush=True)
+    if "experimental_speed_projection" in params:
+        print("Speed projection requested:", "ON" if params["experimental_speed_projection"] else "OFF",
+              "(per request; effective engine setting not independently verified)", flush=True)
     def failures():
         return sum(v for k,v in counts.items() if k not in {"pass", "unscored_prose", "skipped_stage"})
     fields = ["id", "repeat", "stream", "stage", "outcome", "input", "expected",

@@ -71,6 +71,30 @@ class IntegrityTests(unittest.TestCase):
             self.assertEqual(summary["status"], "interrupted")
             self.assertEqual(summary["completed_checks"], 1)
 
+    def test_speed_projection_override_and_manifest(self):
+        def exchange(base, route, token, body=None, timeout=15):
+            self.assertEqual(route, "/v1/models")
+            return '{"data":[{"id":"qwen3.8-flash-next-iq3_s"}]}'
+        for switch, expected in (("on", True), ("off", False)):
+            with tempfile.TemporaryDirectory() as directory:
+                with patch.dict(os.environ, {"STRATA_NATIVE_KEY": "synthetic-test-key"}), \
+                     patch.object(probe, "exchange", exchange), \
+                     patch.object(probe, "call", return_value={"actual":"bad","finish":"stop"}) as call:
+                    code = probe.main(["strata","--quick","--case","reverse-nl",
+                                       "--speed-projection",switch,"--out",directory])
+                self.assertEqual(code, 1)
+                self.assertEqual(call.call_count, 2)
+                for invocation in call.call_args_list:
+                    self.assertIs(invocation.args[2]["experimental_speed_projection"], expected)
+                folder = next(Path(directory).iterdir())
+                manifest = json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
+                self.assertIs(manifest["requested_parameters"]["experimental_speed_projection"], expected)
+                self.assertIsNone(manifest["engine_effective_settings"])
+        with patch.object(probe, "exchange") as exchange_mock:
+            with self.assertRaises(SystemExit):
+                probe.main(["upstream","--quick","--speed-projection","off"])
+            exchange_mock.assert_not_called()
+
     def test_console_failure_color(self):
         for outcome in ("mismatch", "script_alert", "request_error", "truncated", "incomplete"):
             self.assertEqual(probe.console_outcome("example", outcome, True),
