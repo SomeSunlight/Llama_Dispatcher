@@ -9,6 +9,7 @@ Independent opt-in operator tool; no changes to Dispatcher core, instances, runt
 - [x] Speedy feedback: add a bounded diagnostic profile for short A/B iterations, stop after a few failures, show progress for every request and retain partial summaries on interruption. Keep sustained mode explicitly opt-in.
 - [x] Speedy diagnostic completed: 7 exact passes, 2 unscored prose checks without script alerts, 4,882 reported tokens in 26 seconds. Add red console failures with plain-text fallback and focused test.
 - [x] Speedy A/B: native engine startup log confirms deterministic mode for B, with PCIe fraction 1.00; both runs failed Dutch reversal. Loaded experimental speed projection is a new confounder. Add explicit per-request Strata on/off override, record requested value in manifest, test payload and document controlled comparison without production changes.
+- [ ] Record the 2026-12-09/10 Speedy, Open WebUI and Featherless findings; add exact railway article prompt as an opt-in reference case with sufficient token budget and script-alert tests. Keep original synthetic workload unchanged. Update Issue #41 and document next controlled comparison.
 - [ ] Run focused offline tests and inspect CI; validate installer on Speedy before relying on it.
 - [ ] Owner review and live Speedy measurements; compare effective settings and GGUF provenance before drawing conclusions.
 - [ ] Exact-head complete CI and owner-approved merge; reconcile accepted baseline.
