@@ -71,6 +71,19 @@ class IntegrityTests(unittest.TestCase):
             self.assertEqual(summary["status"], "interrupted")
             self.assertEqual(summary["completed_checks"], 1)
 
+    def test_railway_reference(self):
+        config = yaml.safe_load((ROOT/"scripts/integrity/railway.yaml").read_text(encoding="utf-8"))
+        cases = probe.compile_cases(config)
+        self.assertEqual(len(cases), 1)
+        case = cases[0]
+        self.assertEqual(case["id"], "railway-de")
+        self.assertEqual(case["prompt"], "Erstelle einen ausführlichen, deutschsprachigen Fachartikel über die physikalischen und technischen Grundlagen des schweizerischen Eisenbahnnetzes.\n\nBehandle dabei Energieversorgung, Fahrleitung, Traktion, Bremsphysik, Sicherungstechnik, Streckentopologie und Betriebsführung.\n\nVerwende etwa 1500 Wörter, konkrete technische Beispiele, Zahlenwerte, Fachbegriffe und physikalische Zusammenhänge. Gliedere den Artikel in acht Kapitel.")
+        self.assertEqual(config["sampling"]["max_tokens"], 4096)
+        self.assertEqual(probe.score(case, {"actual":"Kraft F = μ·m·g", "finish":"stop"}),
+                         ("unscored_prose", {}))
+        self.assertEqual(probe.score(case, {"actual":"elektronische防滑-Regelungen", "finish":"stop"}),
+                         ("script_alert", {"CJK":2}))
+
     def test_speed_projection_override_and_manifest(self):
         def exchange(base, route, token, body=None, timeout=15):
             self.assertEqual(route, "/v1/models")

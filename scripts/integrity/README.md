@@ -109,6 +109,23 @@ must recover the original, but stage one must also match its own computed
 reference. HTTP/parse/truncation are separate from semantic mismatches. No
 inference on real Logseq data.
 
+## Realistic reference: railway article
+
+See [investigation checkpoint](railway-findings.md) for the owner observations and limitations.
+Run only this standalone public prompt, without changing the original suite:
+
+```powershell
+uv run --frozen python scripts/integrity/run.py strata --config scripts/integrity/railway.yaml --quick --out "$HOME/Integrity-railway-strata"
+uv run --frozen python scripts/integrity/run.py dispatcher --config scripts/integrity/railway.yaml --quick --out "$HOME/Integrity-railway-dispatcher"
+```
+
+The direct and Dispatcher roles may apply different sampling defaults; check the
+preview, native engine state and logs. Use the exact same prompt in fresh UI
+chats for manual comparisons. A requested 4096-token output cap is explicit.
+Greek symbols are allowed for physics; CJK in German prose is a script alert.
+Manually inspect Latin-script anomalies and separate factual errors. No external
+endpoint is added. Do not interpret unscored prose as a pass.
+
 ## Independent upstream installation (PowerShell 7)
 
 ```powershell

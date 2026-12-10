@@ -1,0 +1,35 @@
+# Public, standalone reference prompt from the 2026-12-10 owner experiment.
+schema_version: 1
+repeat: 1
+stream: [false]
+timeout: 300
+sampling:
+  temperature: 0
+  seed: 42
+  max_tokens: 4096
+targets:
+  dispatcher:
+    url: http://127.0.0.1:8001
+    model: agent
+    token_env: ISSUE41_CLIENT_KEY
+    preview: true
+    sampling: {reasoning_effort: none, top_k: 20, top_p: 0.9, min_p: 0.1, repeat_penalty: 1.1}
+  strata:
+    url: http://127.0.0.1:8080
+    model: qwen3.8-flash-next-iq3_s
+    token_env: STRATA_NATIVE_KEY
+    sampling: {reasoning_effort: none, top_k: 20, top_p: 0.9, min_p: 0.1, repeat_penalty: 1.1}
+  upstream:
+    url: http://127.0.0.1:18041
+    model: issue41
+    sampling: {top_k: 20, top_p: 0.9, min_p: 0.1, repeat_penalty: 1.1}
+cases:
+  - id: railway-de
+    kind: prose
+    scripts: [LATIN, GREEK]
+    input: |-
+      Erstelle einen ausführlichen, deutschsprachigen Fachartikel über die physikalischen und technischen Grundlagen des schweizerischen Eisenbahnnetzes.
+
+      Behandle dabei Energieversorgung, Fahrleitung, Traktion, Bremsphysik, Sicherungstechnik, Streckentopologie und Betriebsführung.
+
+      Verwende etwa 1500 Wörter, konkrete technische Beispiele, Zahlenwerte, Fachbegriffe und physikalische Zusammenhänge. Gliedere den Artikel in acht Kapitel.

@@ -106,8 +106,13 @@ def compile_cases(config, config_dir=HERE, long=False, diagnostic=False):
             prompt = "Return only the exact Target identifier, not the Other identifier.\n" + value
         elif kind == "prose":
             expected = None
-            prompt = value = (f"In {case['language']} only, write about {case.get('words', 80)} words explaining measurement "
-                              "uncertainty in physics. No foreign words or quotations.")
+            if value is not None:
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError("invalid explicit prose prompt")
+                prompt = value
+            else:
+                prompt = value = (f"In {case['language']} only, write about {case.get('words', 80)} words explaining measurement "
+                                  "uncertainty in physics. No foreign words or quotations.")
         else:
             raise ValueError(f"unknown case kind: {kind}")
         cases.append({**case, "input": value, "prompt": prompt, "expected": expected})
