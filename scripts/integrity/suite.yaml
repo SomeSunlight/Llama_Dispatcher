@@ -1,0 +1,86 @@
+# Synthetic, public fixtures only. English instructions, multilingual inputs.
+schema_version: 1
+repeat: 3
+stream: [false, true]
+timeout: 300
+sampling:
+  temperature: 0
+  seed: 42
+  max_tokens: 1024
+targets:
+  dispatcher:
+    url: http://127.0.0.1:8001
+    model: agent
+    token_env: ISSUE41_CLIENT_KEY
+    preview: true
+    sampling: {reasoning_effort: none, top_k: 20, top_p: 0.9, min_p: 0.1, repeat_penalty: 1.1}
+  strata:
+    url: http://127.0.0.1:8080
+    model: qwen3.8-flash-next-iq3_s
+    token_env: STRATA_NATIVE_KEY
+    sampling: {reasoning_effort: none, top_k: 20, top_p: 0.9, min_p: 0.1, repeat_penalty: 1.1}
+  upstream:
+    url: http://127.0.0.1:18041
+    model: issue41
+    sampling: {top_k: 20, top_p: 0.9, min_p: 0.1, repeat_penalty: 1.1}
+# External benchmark fixture is kept separate and retains exact source rows.
+execute_fixture: fixtures/execute-spell-inverse.yaml
+# Short diagnosis before a sustained verification run. No reversal exercises by default.
+diagnostic:
+  repeat: 1
+  stream: [false]
+  max_tokens: 768
+  stop_after: 3
+  copy_lines: 16
+  reverse_groups: 4
+  prose_words: 200
+  retrieval_lines: [100]
+  cases: [association, logseq, long-copy-de, long-copy-nl, long-prose-de, long-prose-nl, long-retrieval-100, execute-deu-14, execute-eng-14]
+# Opt-in sustained mode. Generates longer variants of existing multilingual cases.
+long:
+  repeat: 10
+  max_tokens: 4096
+  copy_lines: 96
+  reverse_groups: 40
+  prose_words: 1000
+  retrieval_lines: [500, 2000]
+cases:
+  - {id: copy-de, kind: copy, input: "Die Spannung beträgt −12,50 V; der Strom bleibt positiv."}
+  - {id: copy-nl, kind: copy, input: "De spanning bedraagt −12,50 V; de stroom blijft positief."}
+  - {id: copy-en, kind: copy, input: "The voltage is −12.50 V; the current remains positive."}
+  - {id: copy-fr, kind: copy, input: "La tension vaut −12,50 V ; le courant reste positif."}
+  - {id: copy-es, kind: copy, input: "La tensión es −12,50 V; la corriente sigue siendo positiva."}
+  - {id: copy-pl, kind: copy, input: "Napięcie wynosi −12,50 V; prąd pozostaje dodatni."}
+  - {id: copy-ru, kind: copy, input: "Напряжение −12,50 В; ток положительный."}
+  - {id: copy-zh, kind: copy, input: "电压为−12.50 V，电流保持为正。"}
+  - {id: reverse-de, kind: reverse, input: "Größe Zürich Kühlung Messwerte Straße"}
+  - {id: reverse-nl, kind: reverse, input: "gezondheid één vergelijking spoorweg nauwkeurig"}
+  - {id: reverse-en, kind: reverse, input: "measurement railway voltage accuracy boundary"}
+  - {id: reverse-fr, kind: reverse, input: "énergie forêt mesure précision accès"}
+  - {id: reverse-es, kind: reverse, input: "medición energía señal mañana presión"}
+  - {id: reverse-pl, kind: reverse, input: "żółć źródło pomiar napięcie kolej"}
+  - {id: reverse-ru, kind: reverse, input: "измерение поезд энергия напряжение число"}
+  - {id: reverse-zh, kind: reverse, input: "测量 电压 铁路 数据 温度"}
+  - id: association
+    kind: mapping
+    values: {A: "+127.05", B: "-371.50", C: "+713.00", D: "-0.003"}
+  - id: logseq
+    kind: copy
+    input: |-
+      - [[Messung]]
+        id:: 83b9f2
+        path:: C:\Data\Zürich\a.md
+        value:: −0,003 mA
+        tags:: [[Physik]]
+  - id: retrieval
+    kind: retrieval
+    lines: 100
+    value: K41-62815039
+  - {id: prose-de, kind: prose, language: German, scripts: [LATIN]}
+  - {id: prose-nl, kind: prose, language: Dutch, scripts: [LATIN]}
+  - {id: prose-en, kind: prose, language: English, scripts: [LATIN]}
+  - {id: prose-fr, kind: prose, language: French, scripts: [LATIN]}
+  - {id: prose-es, kind: prose, language: Spanish, scripts: [LATIN]}
+  - {id: prose-pl, kind: prose, language: Polish, scripts: [LATIN]}
+  - {id: prose-ru, kind: prose, language: Russian, scripts: [CYRILLIC]}
+  - {id: prose-zh, kind: prose, language: Chinese, scripts: [CJK]}
