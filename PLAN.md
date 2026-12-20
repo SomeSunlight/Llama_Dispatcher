@@ -1,3 +1,20 @@
+## #41 — [Inference integrity probe](https://github.com/SomeSunlight/Llama_Dispatcher/issues/41)
+
+Independent opt-in operator tool; no changes to Dispatcher core, instances, runtime policy, database or supervisor. Use existing HTTP helpers and existing PyYAML dependency. Test definitions describe intent; local endpoint selection and sampling are explicit. All payloads synthetic; reports private. Separate manual upstream installer in the existing numbered server layout; never activate or replace production binaries.
+
+- [x] Read applicable Context, accepted S08 baseline, Issue #41, existing smoke helpers and external benchmark research.
+- [x] Implement a small declarative suite and repeatable runner (exact copy, round trip, mapping, Logseq structure, multilingual checks); reuse benchmark fixtures where feasible.
+- [x] Add focused offline test code, operator instructions and numbered Windows installation helper; execution/CI remains the next gate.
+- [x] Owner refinement: separate explicitly attributed EXECUTE fixtures; add optional sustained workload with long prompts/answers, configurable repetitions and token-volume reporting.
+- [x] Speedy feedback: add a bounded diagnostic profile for short A/B iterations, stop after a few failures, show progress for every request and retain partial summaries on interruption. Keep sustained mode explicitly opt-in.
+- [x] Speedy diagnostic completed: 7 exact passes, 2 unscored prose checks without script alerts, 4,882 reported tokens in 26 seconds. Add red console failures with plain-text fallback and focused test.
+- [x] Speedy A/B: native engine startup log confirms deterministic mode for B, with PCIe fraction 1.00; both runs failed Dutch reversal. Loaded experimental speed projection is a new confounder. Add explicit per-request Strata on/off override, record requested value in manifest, test payload and document controlled comparison without production changes.
+- [x] Record the 2026-12-09/10 Speedy, Open WebUI and Featherless findings; add exact railway article prompt as an opt-in reference case with sufficient token budget and script-alert tests. Keep original synthetic workload unchanged. Document next controlled comparison.
+- [x] Update Issue #41 with checkpoint and reference link.
+- [ ] Run focused offline tests and inspect CI; validate installer on Speedy before relying on it.
+- [ ] Owner review and live Speedy measurements; compare effective settings and GGUF provenance before drawing conclusions.
+- [ ] Exact-head complete CI and owner-approved merge; reconcile accepted baseline.
+
 ## S08 — [Speedy AIW handoff #16](https://github.com/SomeSunlight/Llama_Dispatcher/issues/16)
 
 - [x] Close the S07 merge checkpoint and inspect AIW's native host, integrity and readiness paths.

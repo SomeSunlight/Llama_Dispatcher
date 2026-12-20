@@ -1,0 +1,30 @@
+# EXECUTE benchmark — original spell_inverse.tsv rows (zero-based, excluding header).
+# Exact input1 and label columns, unchanged; our surrounding prompt is adapted.
+source:
+  repository: https://github.com/Leukas/EXECUTE
+  commit: 55af035613a30ef7530c27a175ad252b309b7ef7
+  task: spell_inverse
+  path_template: data/tasks/{language}/spell_inverse.tsv
+  input_column: input1
+  expected_column: label
+cases:
+  - {language: eng, row: 0, input: "t h e", expected: "the"}
+  - {language: eng, row: 14, input: "b i g", expected: "big"}
+  - {language: eng, row: 39, input: "s h e", expected: "she"}
+  - {language: eng, row: 79, input: "m a n y", expected: "many"}
+  - {language: eng, row: 149, input: "s u n", expected: "sun"}
+  - {language: deu, row: 0, input: "u n d", expected: "und"}
+  - {language: deu, row: 14, input: "g l ü c k l i c h", expected: "glücklich"}
+  - {language: deu, row: 39, input: "T a g", expected: "Tag"}
+  - {language: deu, row: 79, input: "s e i n e m", expected: "seinem"}
+  - {language: deu, row: 149, input: "g e r n e", expected: "gerne"}
+  - {language: spa, row: 0, input: "u n a", expected: "una"}
+  - {language: spa, row: 14, input: "j u g a r", expected: "jugar"}
+  - {language: spa, row: 39, input: "B e n", expected: "Ben"}
+  - {language: spa, row: 79, input: "e n t o n c e s", expected: "entonces"}
+  - {language: spa, row: 149, input: "U n a", expected: "Una"}
+  - {language: rus, row: 0, input: "О н и", expected: "Они"}
+  - {language: rus, row: 14, input: "е г о", expected: "его"}
+  - {language: rus, row: 39, input: "с в о ю", expected: "свою"}
+  - {language: rus, row: 79, input: "д л я", expected: "для"}
+  - {language: rus, row: 149, input: "м о г л а", expected: "могла"}
