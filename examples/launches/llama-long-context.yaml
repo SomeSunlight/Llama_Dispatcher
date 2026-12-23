@@ -1,0 +1,7 @@
+description: Direct single model
+mode: serve
+profile: llama-q4
+options:
+  ctx-size: 131072
+  parallel: 1
+  flash-attn: "on"

@@ -24,7 +24,7 @@ def checked_snapshot(instance, snapshot, expected_digest):
     roots = service["roots"]
     bundle = compile_plan(instance, plan["ensemble"], Path(roots["engine"]),
                           Path(roots["data"]), Path(roots["model"]),
-                          legacy=plan.get("legacy_ensemble", {}).get("name"))
+                          parallel=plan.get("launch_parallel"), legacy=plan.get("legacy_ensemble", {}).get("name"))
     require(bundle["plan.json"]["plan_digest"] == expected_digest, "Reviewed plan digest differs.")
     for name, value in bundle.items():
         require((snapshot / name).read_bytes() == encoded(value), "LaunchPlan snapshot drift.")

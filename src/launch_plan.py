@@ -320,6 +320,7 @@ def compile_plan(
     model_root=None,
     legacy=None,
     defaults=ROOT / "defaults",
+    *, parallel=None,
 ):
     sources = {}
     identity = intent(instance, "instance.yaml", sources)
@@ -341,6 +342,8 @@ def compile_plan(
         ("sampling", "server_switches", "parallel"),
     )
     require(engine["backend"] == "strata", "Unsupported native backend.")
+    if parallel is not None:
+        engine["parallel"] = parallel
     entries = ensemble["models"]
     require(
         isinstance(entries, list) and entries and all(isinstance(e, dict) for e in entries),
@@ -394,6 +397,8 @@ def compile_plan(
         },
         "attach_sha256": sha(encoded(attach)),
     }
+    if parallel is not None:
+        result["launch_parallel"] = parallel
     if legacy:
         previous = intent(instance, f"ensembles/{name(legacy)}.yaml", sources)
         listing = {}
@@ -467,6 +472,11 @@ def main(argv):
         if not instance.is_absolute():
             instance = ROOT / "instances" / name(args.instance)
 
+        parallel = None
+        if args.check:
+            reviewed = json_doc((args.check / "plan.json").read_bytes())
+            parallel = reviewed.get("launch_parallel")
+
         def compile_current():
             return compile_plan(
                 instance,
@@ -475,6 +485,7 @@ def main(argv):
                 args.data_root,
                 args.model_root,
                 args.legacy_ensemble,
+                parallel=parallel,
             )
 
         bundle = compile_current()

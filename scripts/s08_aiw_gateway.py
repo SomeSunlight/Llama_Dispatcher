@@ -15,7 +15,7 @@ import psutil
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from aiw_handoff import accept, checked_snapshot, observed_identity
-from launch_plan import encoded, require
+from launch_plan import encoded, json_doc, name, require
 from strata_attach import StrataBackend
 
 
@@ -65,8 +65,15 @@ def main():
     parser.add_argument("--digest", required=True)
     parser.add_argument("--api-port", type=int, required=True)
     args = parser.parse_args()
-    instance = ROOT / "instances/Speedy_Win"
     require(os.name == "nt", "Expected AIW's native Windows host.")
+    reviewed = json_doc((args.snapshot / "plan.json").read_bytes())
+    require(reviewed["plan_digest"] == args.digest, "Unexpected reviewed plan.")
+    instance = ROOT / "instances" / name(reviewed["instance"])
+    frozen = args.snapshot.parent / "intent" / instance.name
+    if frozen.exists():
+        require((instance / "instance.yaml").read_bytes() == (frozen / "instance.yaml").read_bytes(),
+                "Instance identity changed.")
+        instance = frozen
     bundle = checked_snapshot(instance, args.snapshot, args.digest)
     aiw = runpy.run_path(str(args.aiw_root / "tools/aiw-services.py"))
     receipt = issue_receipt(bundle, args.snapshot, aiw, args.services_dir)
@@ -80,7 +87,7 @@ def main():
         stream.write(encoded(receipt))
     pending.rename(path)
     import dispatcher_core
-    sys.argv = [sys.argv[0], "serve", "--instance", "Speedy_Win", "--api-port", str(args.api_port),
+    sys.argv = [sys.argv[0], "serve", "--instance", instance.name, "--api-port", str(args.api_port),
                 "--strata-config", str(args.snapshot / "strata-attach.json"), "--strata-telemetry"]
     dispatcher_core.main(verified_backend=backend)
 

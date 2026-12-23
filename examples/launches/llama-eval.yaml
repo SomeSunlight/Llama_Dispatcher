@@ -1,0 +1,6 @@
+mode: eval
+profile: llama-q4
+dataset: data/wikitext-2-raw.txt
+options:
+  ctx-size: 8192
+  threads: 8

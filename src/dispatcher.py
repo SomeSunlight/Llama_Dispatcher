@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,7 @@ from runtime_paths import (
 )
 
 
-def install_runtime_overrides(bin_dir: str | None, model_root: str | None) -> None:
+def install_runtime_overrides(bin_dir: str | None, model_root: str | None):
     """Install process-local runtime overrides before the core parser runs."""
     original_load_yaml = core.LlamaOrchestrator.load_yaml
     original_load_profile = core.LlamaOrchestrator.load_profile
@@ -42,19 +43,24 @@ def install_runtime_overrides(bin_dir: str | None, model_root: str | None) -> No
     original_run_bench = core.LlamaOrchestrator.run_bench
     original_run_eval = core.LlamaOrchestrator.run_eval
 
+    settings = SimpleNamespace(bin_dir=bin_dir, model_root=model_root, project=None)
+
     def load_yaml(self, folder: str | Path, name: str) -> dict:
-        return expand_model_root(original_load_yaml(self, folder, name), model_root)
+        doc = original_load_yaml(self, folder, name)
+        if settings.project and Path(folder) == core.ENSEMBLES_DIR:
+            doc = settings.project(doc)
+        return expand_model_root(doc, settings.model_root)
 
     def load_profile(self, profile_name: str) -> dict:
-        profile = expand_model_root(original_load_profile(self, profile_name), model_root)
-        if bin_dir:
-            profile["bin_dir"] = bin_dir
+        profile = expand_model_root(original_load_profile(self, profile_name), settings.model_root)
+        if settings.bin_dir:
+            profile["bin_dir"] = settings.bin_dir
         return profile
 
     def resolve_server_binary(self, engine: dict[str, Any]) -> str:
         effective_engine = dict(engine)
-        if bin_dir:
-            effective_engine["bin_dir"] = bin_dir
+        if settings.bin_dir:
+            effective_engine["bin-dir"] = settings.bin_dir
         return original_resolve_server_binary(self, effective_engine)
 
     def compile_task_profile(self, profile_name: str, mode: str, overrides: dict) -> tuple[str, dict, list]:
@@ -62,15 +68,15 @@ def install_runtime_overrides(bin_dir: str | None, model_root: str | None) -> No
             self,
             profile_name,
             mode,
-            expand_model_root(overrides, model_root),
+            expand_model_root(overrides, settings.model_root),
         )
-        if bin_dir or os.name != "nt":
-            effective_bin_dir = Path(bin_dir) if bin_dir else Path(binary).parent
+        if settings.bin_dir or os.name != "nt":
+            effective_bin_dir = Path(settings.bin_dir) if settings.bin_dir else Path(binary).parent
             binary = str(effective_bin_dir / task_binary_name(mode))
         return binary, params, cli_args
 
     def parse_cli_overrides(unknown_args: list) -> dict:
-        return expand_model_root(original_parse_cli_overrides(unknown_args), model_root)
+        return expand_model_root(original_parse_cli_overrides(unknown_args), settings.model_root)
 
     def canonicalize_params(params: dict[str, Any]) -> dict[str, Any]:
         # `environment` is Dispatcher engine policy, not a llama.cpp CLI option.
@@ -125,17 +131,28 @@ def install_runtime_overrides(bin_dir: str | None, model_root: str | None) -> No
     core.LlamaOrchestrator.run_eval = run_eval
     core.parse_cli_overrides = parse_cli_overrides
     core.canonicalize_params = canonicalize_params
+    return settings
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["runtime"]:
+        from launches import runtime_command
+        return runtime_command(sys.argv[2:])
     if sys.argv[1:2] == ["plan"]:
         from launch_plan import main as plan_main
         raise SystemExit(plan_main(sys.argv[2:]))
     try:
         runtime = resolve_runtime_path_options(sys.argv[1:])
         sys.argv = [sys.argv[0], *runtime.argv]
-        install_runtime_overrides(runtime.bin_dir, runtime.model_root)
-        core.main()
+        settings = install_runtime_overrides(runtime.bin_dir, runtime.model_root)
+        managed = None
+        if runtime.argv[:1] in (["launch"], ["inference"]):
+            from launches import command
+            argv, managed = command(runtime, settings)
+            if not argv:
+                return
+            sys.argv = [sys.argv[0], *argv]
+        core.main(managed=managed)
     except (RuntimePathError, EngineEnvironmentError) as exc:
         raise SystemExit(f"[ERROR] {exc}") from exc
 
