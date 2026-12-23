@@ -1,10 +1,10 @@
 # Inference from saved launches
 
-On an existing AIW host open **5 Inference → s → n**, enter a fresh
+On an existing AIW host open **5 Inference → 1**, enter a fresh
 name such as `daily` and accept the first ensemble to start with the
 original Strata configuration. Edit the new ensemble in your editor, save
-and close it. Select the new number to review and start. Re-select after
-manual edits. Restart alone uses the approved copy.
+and close it. Review the automatic preview and press **s** to start. Use **t** for technical
+details. Choose **2** in Inference to re-select after manual edits. Restart alone uses the approved copy.
 
 The two editable files are `launches/daily.yaml` for the invocation and
 `ensembles/daily.yaml` for the model references and role settings.
@@ -24,8 +24,8 @@ uv run src/dispatcher.py inference --instance Lab --bin-dir /opt/llama --model-r
 uv run src/dispatcher.py launch llama-long-context --instance Lab --bin-dir /opt/llama --model-root /models --preview -c 8192
 ```
 
-Enter a number for the pending preview. Use **e 2** to edit the second
-file or **c 2** to copy it under a fresh name. Update its parent's reference.
+Enter a number for the pending preview. Choose **e** to edit or **c** to copy,
+then select a file number. Update its parent's reference.
 Use VISUAL or EDITOR to choose the editor. **n** creates a launch from an ensemble,
 **r** rescans, **a** lists saved parameters and offers installed help.
 Review the native arguments, sources, sampling policies and overrides.

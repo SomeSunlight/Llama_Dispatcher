@@ -6,6 +6,8 @@ Fast Track CLOSED at the offline review candidate. CI tracked on linked PRs. No 
 - [x] Document operator flow and verify offline recovery.
 - [x] Verify the reviewed handoff before restart and exercise default recall and drift rejection.
 - [x] Simplify the first launch on an existing host and document return to the original declaration. No second installation.
+- [x] List each inference action separately and verify the menu output.
+- [x] Make first use explicit in menu 5, show a compact preview, and test the operator journey.
 - [ ] Owner runs both PRs on the existing host during a service interruption and reviews the result.
 
 ## #41 — [Inference integrity probe](https://github.com/SomeSunlight/Llama_Dispatcher/issues/41)

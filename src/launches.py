@@ -282,7 +282,12 @@ def new_launch(root, args):
     """Create editable sources without changing the ensemble used for rollback."""
     ensembles = root / "ensembles"
     choices = sorted(ensembles.glob("*.yaml"), key=lambda p: (p.stem != args.baseline, p.name))
-    new = input("New launch name (Enter cancels): ").strip()
+    print("\n=== Create a start configuration ===")
+    if choices:
+        print("You will edit a copy of an ensemble (models and their settings).")
+        print("The original stays unchanged. Profiles and engines are shared.")
+    print("Saving a copy does not start or stop any service.")
+    new = input("Name your copy, e.g. daily (Enter cancels): ").strip()
     if not new:
         return
     launch = root / "launches" / (name(new) + ".yaml")
@@ -291,9 +296,18 @@ def new_launch(root, args):
         return
     doc = {"mode": "serve"}
     if choices:
+        print("Which ensemble should the copy use?")
         for i, source in enumerate(choices, 1):
-            print(i, source.stem)
-        pick = input("Copy ensemble # (Enter for 1): ").strip() or "1"
+            try:
+                template = intent(root, f"ensembles/{name(source.stem)}.yaml", {})
+                backend = "Strata" if "plan_version" in template else "llama.cpp"
+                profiles = list(dict.fromkeys(m["profile"] for m in template["models"] if "profile" in m))
+                detail = f"{backend} (profiles: {len(profiles)})"
+            except (OSError, TypeError, KeyError, ValueError):
+                detail = "Check ensemble YAML"
+            marker = " (original host)" if source.stem == args.baseline else ""
+            print(f"  {i}  {source.stem}{marker}  |  {detail}")
+        pick = input("Choose a number (Enter for 1): ").strip() or "1"
         require(pick.isdecimal() and 1 <= int(pick) <= len(choices), "Invalid selection.")
         source = choices[int(pick)-1]
         target = ensembles / launch.name
@@ -313,45 +327,91 @@ def new_launch(root, args):
         with target.open("xb") as out:
             out.write(content)
         doc["ensemble"] = new
-        print("Edit the copy in", target)
+
     else:
         doc["profile"] = "replace-with-profile"
     launch.parent.mkdir(exist_ok=True)
     with launch.open("x", encoding="utf8") as out:
         yaml.safe_dump(doc, out, sort_keys=False)
-    print("Saved", launch)
+    print("Saved start configuration:", launch.relative_to(root))
+    print("Opening", (target if choices else launch).relative_to(root), "in your editor.")
+    print("Close the editor to preview.", flush=True)
     edit(target if choices else launch)
+    return new
+
+
+def preview(item):
+    print(f"\n=== Preview | {item['name']} ===")
+    if "mode" not in item:
+        print("Cannot start:", item["description"])
+        return
+    print("Configured:", item["backend"], "|", item["mode"], "|", item["source"])
+    if item.get("model"):
+        models = item["model"]
+        print("Model:", ", ".join(models.values()) if isinstance(models, dict) else models)
+    if item.get("aliases"):
+        print("Client aliases:", ", ".join(item["aliases"]))
+    configured = item["configured"]
+    context = configured.get("context") or configured.get("ctx-size")
+    if context:
+        print("Context:", context)
+    for alias, settings in configured.get("models", {}).items():
+        if settings.get("ctx-size"):
+            print("Context for", alias, settings["ctx-size"])
+    for key, change in item.get("changes", {}).items():
+        print(" ", key, "=", change.get("after", change.get("requested")), f"({change['origin']})")
+    if item.get("note"):
+        print(item["note"])
+    if item.get("preparation"):
+        print(item["preparation"])
 
 
 def menu(root, args):
     directory = root / "launches"
+    create = args.new
+    pick = ""
     while True:
-        rows = discover(root, args)
-        print("Inference | active:", args.active or "unknown", "| default:", args.default or "none")
-        for i, item in enumerate(rows, 1):
-            print(i, "*" if item["name"] == args.active else " ", item["backend"],
-                  item["name"], item["description"], item.get("preparation") or "")
-        pick = input("Select configuration # / New [n] / Available parameters [a] / Refresh [r] / Enter back: ").lower()
-        if not pick:
-            return None
-        if pick == "a":
-            parameters(args)
-        if pick == "n":
+        if not create:
+            rows = discover(root, args)
+            print("\n=== Saved start configurations ===")
+            if not rows:
+                print("No saved configurations yet. Press n to create one from an existing ensemble.")
+            for i, item in enumerate(rows, 1):
+                marker = " (active)" if item["name"] == args.active else ""
+                print(f"  {i}  {item['name']}{marker}  |  {item['backend']}  {item['description']}")
+            print("  n  Create a new configuration")
+            print("  a  Available parameters")
+            print("  r  Refresh")
+            print("  Enter  Back")
+            pick = input("Choice: ").strip().lower()
+            if not pick:
+                return None
+            if pick == "a":
+                parameters(args)
+                continue
+            create = pick == "n"
+        if create:
+            create = False
             try:
-                new_launch(root, args)
+                created = new_launch(root, args)
             except (PlanError, FileExistsError) as exc:
                 print(exc)
+                continue
+            if not created:
+                continue
+            rows = discover(root, args)
+            item = next((row for row in rows if row["name"] == created), None)
+            if item is None:
+                print("The new configuration is missing. Check the saved filename.")
+                continue
+        elif pick.isdecimal() and 0 < int(pick) <= len(rows):
+            item = rows[int(pick)-1]
+        else:
             continue
-        if not pick.isdecimal() or not 0 < int(pick) <= len(rows):
-            continue
-        item = rows[int(pick)-1]
         path = directory / (item["name"] + ".yaml")
-        visible = {key: value for key, value in item.items() if key not in ("digest", "sources", "machine_guid")}
-        print("Pending preview (configured):", json.dumps(visible, indent=2, ensure_ascii=False))
+        preview(item)
         files = [path] + [root / p.removeprefix("instance/") for p in item.get("sources", [])
                           if p.startswith(("instance/ensembles/", "instance/profiles/", "instance/engines/"))]
-        for i, file in enumerate(files, 1):
-            print(i, file.relative_to(root))
         action = ""
         if "mode" in item and not item["preparation"]:
             if item["mode"] != "serve":
@@ -360,13 +420,31 @@ def menu(root, args):
                 action = "Start"
             else:
                 print("Use AIW for supervised Strata.")
-        prompt = "Edit [e #] / Copy [c #] / "
-        if action:
-            prompt += f"{action} [{action[0].lower()}] / "
-        choice = input(prompt + "Enter back: ").lower().split()
+        while True:
+            print()
+            if action:
+                print(f"  {action[0].lower()}  {action}" + (" via AIW (confirmation follows)" if args.aiw else ""))
+            print("  e  Edit a YAML file")
+            print("  c  Copy a YAML file")
+            print("  t  Technical details")
+            print("  Enter  Back")
+            choice = input("Choice: ").lower().split()
+            if choice != ["t"]:
+                break
+            visible = {k: v for k, v in item.items() if k not in ("digest", "sources", "machine_guid")}
+            print(json.dumps(visible, indent=2, ensure_ascii=False))
         if choice and choice[0] in ("e", "c"):
-            index = int(choice[1]) if len(choice) == 2 else 1
-            require(1 <= index <= len(files), "Invalid reference.")
+            if len(choice) == 1:
+                print("Choose a file. Profiles and engines may be shared.")
+                for i, file in enumerate(files, 1):
+                    print(f"  {i}  {file.relative_to(root)}")
+                print("  Enter  Back")
+                number = input("File number: ").strip()
+            else:
+                number = choice[1]
+            if not number.isdecimal() or not 1 <= int(number) <= len(files):
+                continue
+            index = int(number)
             file = files[index-1]
             if choice[0] == "c":
                 copy = file.with_name(name(input("New name: ")) + ".yaml")
@@ -392,6 +470,7 @@ def command(runtime):
         parser.add_argument("--" + flag)
     for flag in ("preview", "aiw"):
         parser.add_argument("--" + flag, action="store_true")
+    parser.add_argument("--new", action="store_true")
     parser.add_argument("--baseline")
     parser.add_argument("--gateway-alias", action="append", default=[])
     parser.add_argument("--router-port", type=int, default=18041)
@@ -435,5 +514,7 @@ def command(runtime):
             require(view["mode"] == "serve" and 0 < args.api_port < 65536, "Expected a valid Serve API port.")
             payload.extend(["--api-port", str(args.api_port)])
         return payload, root if args.approved else None
+    except (EOFError, KeyboardInterrupt):
+        raise SystemExit("Selection cancelled.") from None
     except (PlanError, OSError, ValueError, subprocess.SubprocessError) as exc:
         raise SystemExit(str(exc) if isinstance(exc, PlanError) else "Action failed: " + type(exc).__name__) from None

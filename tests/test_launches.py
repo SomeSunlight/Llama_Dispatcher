@@ -46,6 +46,28 @@ class Saved(unittest.TestCase):
             new_launch(self.root, self.args)
             editor.assert_not_called()
 
+    def test_create_opens_preview_and_waits_for_start(self):
+        import io
+        from launches import menu
+        self.fixture(native.LaunchPlanTests)
+        args = self.args
+        args.aiw, args.new, args.baseline = True, True, "strata-roles"
+        with patch("launches.edit"), patch("builtins.input", side_effect=["daily", "", "s"]), \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            chosen = menu(self.root, args)
+        self.assertEqual(chosen["name"], "daily")
+        self.assertIn("Preview | daily", output.getvalue())
+        self.assertIn("Start via AIW", output.getvalue())
+        self.assertIn("\n  e  Edit a YAML file\n  c  Copy a YAML file\n  t  Technical details\n", output.getvalue())
+        self.assertNotIn('"argv"', output.getvalue())
+        args.new, args.active = False, None
+        with patch("builtins.input", side_effect=["1", "t", "", ""]), \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertIsNone(menu(self.root, args))
+        self.assertIn("\n  n  Create a new configuration\n  a  Available parameters\n  r  Refresh\n", output.getvalue())
+        self.assertIn('"argv"', output.getvalue())
+        self.assertNotIn(native.SECRET, output.getvalue())
+
     def test_copy_router_preserves_only_gateway_roles(self):
         import yaml
         f = self.fixture(legacy.CompilerCharacterization)
