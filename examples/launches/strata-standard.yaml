@@ -1,0 +1,3 @@
+description: Use the existing setup JSON and role policies
+mode: serve
+ensemble: strata-roles

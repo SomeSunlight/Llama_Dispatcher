@@ -1,5 +1,9 @@
 # STATE — Llama Dispatcher (2026-12-07)
 
+## Review candidate #47
+
+Based on main d172d0b including #46. See [saved launches](docs/saved-launches.md). Offline review only. S08 remains the accepted host baseline.
+
 > **Current accepted baseline and next gate.** This file is a concise operational snapshot, not a replacement for [PLAN.md](PLAN.md), [CONTEXT.md](CONTEXT.md) or the separately versioned instance configuration. Only accepted facts go here; future intentions are identified explicitly.
 
 ## Accepted S08 production baseline

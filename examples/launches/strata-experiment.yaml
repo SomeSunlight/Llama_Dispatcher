@@ -1,0 +1,8 @@
+description: Preview setup changes against a copied profile
+mode: serve
+ensemble: strata-experiment
+options:
+  context: 64k
+  parallel: 1
+  vision: "off"
+  mtp: "off"

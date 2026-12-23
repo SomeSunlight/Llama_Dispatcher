@@ -135,7 +135,14 @@ def main() -> None:
         runtime = resolve_runtime_path_options(sys.argv[1:])
         sys.argv = [sys.argv[0], *runtime.argv]
         install_runtime_overrides(runtime.bin_dir, runtime.model_root)
-        core.main()
+        managed = False
+        if runtime.argv[:1] in (["launch"], ["inference"]):
+            from launches import command
+            argv, managed = command(runtime)
+            if not argv:
+                return
+            sys.argv = [sys.argv[0], *argv]
+        core.main(managed=managed)
     except (RuntimePathError, EngineEnvironmentError) as exc:
         raise SystemExit(f"[ERROR] {exc}") from exc
 

@@ -1,0 +1,83 @@
+# Inference from saved launches
+
+Use a test instance. Copy one [example](../examples/launches) to
+`instances/Lab/launches/` and replace its references with existing names.
+Each YAML file is one invocation. Its filename without .yaml is the name.
+Keep local roots, environment values and secrets out of launches.
+
+```sh
+uv run src/dispatcher.py inference --instance Lab --bin-dir /opt/llama --model-root /models
+uv run src/dispatcher.py launch llama-long-context --instance Lab --bin-dir /opt/llama --model-root /models --preview -c 8192
+```
+
+Enter a number for the pending preview. Use **e 2** to edit the second
+file or **c 2** to copy it under a fresh name. Update its parent's reference.
+Use VISUAL or EDITOR to choose the editor. **n** creates the first launch,
+**r** rescans, **a** lists saved parameters and offers installed help.
+Review the native arguments, sources, sampling policies and overrides.
+Standalone status is unknown outside the foreground process. Omit
+`--preview` to run llama.cpp and use Ctrl+C to stop foreground Serve.
+Direct profiles have no proxy aliases. For managed clients use an ensemble.
+
+## Add a local model or quantization
+
+Copy a profile, change the model reference and copy the ensemble and launch.
+Keep your existing aliases and role policy. For example, the following files
+use an existing engine named cuda and a GGUF under the supplied model root.
+
+```yaml
+# profiles/llama-q4.yaml
+defaults: {engine: cuda}
+common:
+  model: "${LLAMA_MODEL_ROOT}/local-q4.gguf"
+serve: {ctx-size: 8192}
+```
+
+```yaml
+# ensembles/llama-daily.yaml
+defaults: {engine: cuda}
+engine: {host: 127.0.0.1, port: 18041}
+models:
+  - {alias: sparringpartner, profile: llama-q4, sampling: {temperature: 0.3}}
+  - {alias: agent, profile: llama-q4, target: sparringpartner, sampling: {temperature: 0}}
+```
+
+The legacy compiler applies model defaults, engine, profile and ensemble
+entries in order. Launch options act as saved CLI overrides. A supported
+one-off CLI flag wins. Router options affect the router only. Set model
+context in the referenced profile. Bench and Eval need a profile. Eval
+requires an existing dataset relative to the instance directory. Existing
+direct commands keep their working-directory rules and wider native flag
+support. Native help describes the installed binary, which may differ from
+the portable subset. Preview never runs the binary.
+
+## Strata
+
+Use the [S07 example](../examples/s07-speedy) and pass `--engine-root`
+for Terminal 0.2.24, optionally `--data-root` for setup JSON and
+`--native-models` for the GGUF root. A launch preset saves setup choices.
+An operator profile layers server settings on a setup-generated run config.
+Use native tools to inspect them on the local host. Keep output private.
+
+```sh
+strata launch --list-presets
+strata launch --preset "Example" --plan
+strata profile show NAME --effective --output json
+strata serve --profile /path/to/run.json --plan --output json
+```
+
+[Terminal launch](https://github.com/Niko1221/Strata/blob/v0.2.24/docs/TERMINAL_LAUNCH.md)
+plans can query the feed and do not provide the reviewed JSON handoff.
+Only the explicit parameters action invokes native discovery. Use
+[setup](https://github.com/Niko1221/Strata/blob/v0.2.24/docs/TERMINAL_QUICKSTART.md)
+in a separate candidate after review. Reference its filename and model_name
+as native_config and native_model in a copied Dispatcher profile. Never
+replace approved JSON. Copy requirements deliberately before changing
+context or vision. Quote on/off. Remove setup requests (context, vision,
+mtp) once prepared and verify the configured result. Only parallel is
+a qualified server override. AIW owns start and stop. Never run a second
+supervisor. Use **Previous** in AIW to return to the last approved selection.
+
+Offline compiler fixtures cover all four llama.cpp forms and Terminal
+0.2.24. Installed binary behavior, real readiness, client policy and the
+Windows round trip require operator acceptance on a test instance.

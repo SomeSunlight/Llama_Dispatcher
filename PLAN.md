@@ -1,3 +1,11 @@
+## [Dispatcher #47](https://github.com/SomeSunlight/Llama_Dispatcher/issues/47) — saved inference launches
+
+Fast Track CLOSED at the offline review candidate. CI tracked on linked PRs. No production activation.
+
+- [x] Implement and test shared launch resolution and supervised integration in the respective owning layer.
+- [x] Document operator flow and verify offline recovery.
+- [ ] Operator-approved live rehearsal and owner review.
+
 ## #41 — [Inference integrity probe](https://github.com/SomeSunlight/Llama_Dispatcher/issues/41)
 
 Independent opt-in operator tool; no changes to Dispatcher core, instances, runtime policy, database or supervisor. Use existing HTTP helpers and existing PyYAML dependency. Test definitions describe intent; local endpoint selection and sampling are explicit. All payloads synthetic; reports private. Separate manual upstream installer in the existing numbered server layout; never activate or replace production binaries.

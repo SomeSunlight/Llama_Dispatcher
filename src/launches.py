@@ -1,0 +1,346 @@
+"""Portable saved invocations. Only explicit actions may publish or start."""
+import argparse
+from contextlib import redirect_stdout
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+
+import dispatcher_core as core
+from engine_environment import load_engine_environment
+from launch_plan import PlanError, compile_plan, encoded, intent, keys, name, publish, require, sha
+
+# Only portable scalar options whose translation the corresponding compiler supports.
+POSITIVE = {
+    "serve": {"ctx-size", "parallel", "threads", "batch-size", "ubatch-size"},
+    "bench": {"threads", "pp", "tg", "repetitions", "batch-size"},
+    "eval": {"ctx-size", "threads", "batch-size", "ubatch-size"},
+    "router": {"models-max", "threads-http", "timeout"},
+    "strata": {"parallel"},
+}
+SECRET = re.compile("key|secret|password|credential|^token$|hf-token|authorization|environment|header", re.I)
+
+
+def redact(value):
+    if isinstance(value, dict):
+        return {k: "[redacted]" if SECRET.search(k) else redact(v) for k, v in value.items()
+                if k != "preset_content"}
+    if isinstance(value, list):
+        result = []
+        hide = False
+        for item in value:
+            flag = isinstance(item, str) and item.startswith("-") and SECRET.search(item)
+            result.append("[redacted]" if hide or flag else redact(item))
+            hide = bool(flag and "=" not in item)
+        return result
+    return value
+
+
+def options(raw, kind):
+    require(isinstance(raw, dict), "Expected an options mapping.")
+    result = {}
+    for field, value in raw.items():
+        key = field if kind == "strata" else core.canonical_key(field)
+        require(key not in result, "Duplicate option after alias normalization.")
+        if key in POSITIVE[kind]:
+            require(type(value) is int and value > 0, f"{key} requires a positive integer.")
+        elif kind in ("serve", "eval") and key == "flash-attn":
+            require(value in ("on", "off", "auto"), 'Quote flash-attn as "on", "off" or "auto".')
+        elif kind == "strata" and key in ("vision", "mtp"):
+            require(value in ("on", "off"), 'Quote native "on" or "off".')
+        elif kind == "strata" and key == "context":
+            require(re.fullmatch("[1-9][0-9]*[kK]?", str(value)), "Invalid native context.")
+        else:
+            raise PlanError(f"Unsupported {kind} option. See Available parameters.")
+        result[key] = value
+    return result
+
+
+def resolve(root, launch, args, extra=()):
+    sources = {}
+    def read(relative):
+        return intent(root, relative, sources)
+
+    doc = read(f"launches/{name(launch)}.yaml")
+    keys(doc, ("mode",), ("description", "profile", "ensemble", "dataset", "options"))
+    mode = doc["mode"]
+    require(mode in ("serve", "bench", "eval"), "Expected serve, bench or eval.")
+    require(("ensemble" in doc) != ("profile" in doc), "Choose exactly one ensemble or profile.")
+    field = "ensemble" if "ensemble" in doc else "profile"
+    require(field == "profile" or mode == "serve", "Bench and Eval require a profile.")
+    require(("dataset" in doc) == (mode == "eval"), "Specify dataset only and always for Eval.")
+    target = name(doc[field])
+    config = read(f"{field}s/{target}.yaml")
+    engine = config.get("defaults", {}).get("engine")
+    entries = config["models"] if field == "ensemble" else [{"profile": target}]
+    profiles = [read(f"profiles/{name(m['profile'])}.yaml") for m in entries if "profile" in m]
+    require(profiles, "Missing physical profile.")
+    require(not any("preset" in p for p in profiles),
+            "Terminal 0.2.24 preset plans cannot export a run config. Reference setup JSON.")
+    native = "plan_version" in config
+    kind = "strata" if native else "router" if field == "ensemble" else mode
+    saved = options(doc.get("options", {}), kind)
+    require(not native or not extra, "Native setup needs separate review.")
+    overrides = {}
+    while extra:
+        require(len(extra) >= 2 and extra[0].startswith("-") and not extra[1].startswith("-"),
+                "Supply one value per native flag.")
+        pair = options(core.parse_cli_overrides(extra[:2]), kind)
+        require(not overrides.keys() & pair.keys(), "Duplicate CLI override.")
+        overrides.update(pair)
+        extra = extra[2:]
+    values = saved | overrides
+    view = dict(contract=1, name=launch, description=doc.get("description", ""), mode=mode,
+                backend="strata" if native else "llama.cpp", source=target,
+                saved=saved, cli=overrides, preparation=None)
+    require(isinstance(view["description"], str), "Expected text description.")
+    if native:
+        require(args.engine_root, "Supply --engine-root for the installed Strata Terminal.")
+        requirements = profiles[0].get("requires", {})
+        if "context" in values:
+            ctx = str(values["context"]).lower()
+            tokens = int(ctx.removesuffix("k")) * (1024 if ctx.endswith("k") else 1)
+            require(requirements.get("context", tokens) == tokens,
+                    "Context conflicts with profile. Copy the profile for this experiment.")
+        require(not (requirements.get("vision") and values.get("vision") == "off"),
+                "Vision required. Copy the profile for this experiment.")
+        bundle = compile_plan(root, target, args.engine_root, args.data_root, args.native_models,
+                              parallel=values.get("parallel"))
+        plan = bundle["plan.json"]
+        service = plan["services"][engine]
+        if values.keys() - {"parallel"}:
+            view["preparation"] = ("Use Strata setup in a separate candidate, reference its JSON "
+                                   "in a copied profile and remove setup options before starting.")
+        view.update(aliases=plan["aliases"], configured=service["declared"],
+                    model=service["readiness"]["model"], argv=service["argv"],
+                    digest=plan["plan_digest"], sources=list(plan["sources"]), service=engine)
+        return view, bundle
+
+    require(not any("native_config" in p for p in profiles), "Use a Strata Serve plan ensemble.")
+    for layer in [config, *profiles]:
+        defaults = layer.get("defaults", {})
+        if "model" in defaults:
+            intent(core.DEFAULTS_DIR, name(defaults["model"]) + ".yaml", sources, "defaults")
+        if "engine" in defaults:
+            filename = name(defaults["engine"]) + ".yaml"
+            if (root / "engines" / filename).exists():
+                declaration = read("engines/" + filename)
+            else:
+                declaration = intent(core.DEFAULTS_DIR, "engine-templates/" + filename, sources, "templates")
+            require(declaration.get("backend") != "strata", "Strata needs a plan_version ensemble.")
+    load_engine_environment(engine, root / "engines", core.DEFAULTS_DIR / "engine-templates")
+    # The CLI owns one instance per process. Avoid the DB-opening runtime constructor.
+    core.PROFILES_DIR, core.ENSEMBLES_DIR, core.DATA_DIR = (root / d for d in ("profiles", "ensembles", "data"))
+    compiler = object.__new__(core.LlamaOrchestrator)
+    argv = [mode, "--instance", root.name, "--" + field, target]
+    for key, value in values.items():
+        argv.extend(["--" + key, str(value)])
+    if kind == "router":
+        binary, params, flags = compiler.compile_serve_ensemble(target, values, preview=True)
+        view["aliases"] = list(params["proxy_profiles"])
+    elif mode == "serve":
+        binary, params, flags = compiler.compile_serve_profile(target, values)
+        view["note"] = "Direct profile has no proxy aliases."
+    else:
+        if mode == "eval":
+            path = doc["dataset"]
+            require(isinstance(path, str) and not re.search(r"[:\\]", path) and not Path(path).is_absolute(),
+                    "Use a portable instance-relative dataset.")
+            dataset = (root / path).resolve()
+            require(dataset.is_relative_to(root.resolve()) and dataset.is_file(), "Missing or external dataset.")
+            argv.extend(["--dataset", str(dataset)])
+            values["f"] = str(dataset)
+        binary, params, flags = compiler.compile_task_profile(target, mode, values)
+    view.update(argv=[binary, *flags], configured=params, sources=list(sources),
+                digest=sha(encoded([sources, binary, flags, params])))
+    if saved or overrides:
+        if kind == "router":
+            baseline = compiler.compile_serve_ensemble(target, {}, preview=True)[1]["engine"]
+        elif mode == "serve":
+            baseline = compiler.compile_serve_profile(target, {})[1]["models"][target]
+        else:
+            baseline = compiler.compile_task_profile(target, mode, {})[1]
+        view["changes"] = {k: {"before": baseline.get(k), "after": v,
+                               "origin": "CLI" if k in overrides else "launch"}
+                           for k, v in values.items() if k != "f"}
+    return redact(view), argv
+
+
+def managed_router(view, args):
+    require(view.get("aliases"), "Managed clients require a Serve ensemble with proxy aliases.")
+    engine = view["configured"]["engine"]
+    require(engine.get("host") == "127.0.0.1" and engine.get("port") == args.router_port,
+            "Set the router host to 127.0.0.1 and port to the private AIW router port.")
+    require(not any(k in engine for k in ("api-key", "models-dir", "preset-path")),
+            "Use local presets and Dispatcher client authentication.")
+    require(args.build and Path(view["argv"][0]) == args.build / "llama-server.exe",
+            "Use the reviewed llama.cpp build.")
+    for model in view["configured"]["models"].values():
+        path = Path(model.get("model", ""))
+        require(args.models and path.is_file() and path.resolve().is_relative_to(args.models.resolve()),
+                "Managed models must exist under the local model root.")
+    view["port"] = args.router_port
+    view["model"] = list(view["configured"]["models"])
+
+
+def inspect_launch(root, launch, args, extra=()):
+    try:
+        view, payload = resolve(root, launch, args, extra)
+        if args.aiw or args.approved:
+            require(view["mode"] == "serve" or not args.approved, "Only Serve can be supervised.")
+            if view["mode"] == "serve" and view["backend"] == "llama.cpp":
+                managed_router(view, args)
+        return view, payload
+    except PlanError:
+        raise
+    except FileNotFoundError as exc:
+        raise PlanError("Missing reference: " + Path(exc.filename or "check configuration files").name) from None
+    except Exception as exc:
+        raise PlanError(f"Cannot compile {launch!r}. Check referenced YAML and local paths ({type(exc).__name__}).") from None
+
+
+def discover(root, args):
+    results = []
+    for path in sorted((root / "launches").glob("*.yaml")):
+        try:
+            results.append(inspect_launch(root, path.stem, args)[0])
+        except PlanError as exc:
+            results.append(dict(name=path.stem, backend="Invalid", description=str(exc)))
+    return sorted(results, key=lambda v: v["backend"])
+
+
+def edit(path):
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("notepad" if os.name == "nt" else "vi")
+    subprocess.run([*shlex.split(editor, posix=os.name != "nt"), str(path)], check=True)
+
+
+def parameters(args):
+    print("Saved numeric options:", POSITIVE)
+    print('Serve/Eval flash-attn: "on", "off", "auto". Strata setup: context, vision, mtp.')
+    print("Examples: examples/launches. Use legacy CLI for other installed flags.")
+    if args.build:
+        for binary in ("llama-server", "llama-bench", "llama-perplexity"):
+            path = args.build / (binary + (".exe" if os.name == "nt" else ""))
+            if path.is_file() and input(f"Show {binary} --help? [y/N] ") == "y":
+                subprocess.run([str(path), "--help"], stdout=sys.stderr, timeout=30)
+    if args.engine_root:
+        exe = args.engine_root / (".venv/Scripts/strata.exe" if os.name == "nt" else ".venv/bin/strata")
+        print("Run config JSON comes from setup. Operator profiles layer server settings on JSON.")
+        if input("Show native launch help and list presets? [y/N] ") == "y":
+            subprocess.run([str(exe), "launch", "--help"], stdout=sys.stderr, timeout=30)
+            def query(*flags):
+                return json.loads(subprocess.check_output(
+                    [str(exe), "launch", *flags, "--output", "json"], stderr=subprocess.DEVNULL, timeout=60))
+            presets = query("--list-presets")["presets"]
+            for index, item in enumerate(presets, 1):
+                print(index, item["name"])
+            pick = input("Preset number for native plan (may query feed), Enter cancels: ")
+            if pick.isdecimal() and 0 < int(pick) <= len(presets):
+                plan = query("--preset", presets[int(pick)-1]["name"], "--plan")["plan"]
+                print({k: plan.get(k) for k in ("context", "vision", "parallel", "drafting")})
+                print("Model:", (plan.get("model") or {}).get("title"),
+                      "Download:", (plan.get("download") or {}).get("text"))
+
+
+def menu(root, args):
+    directory = root / "launches"
+    while True:
+        rows = discover(root, args)
+        print("Inference | active:", args.active or "unknown", "| default:", args.default or "none")
+        for i, item in enumerate(rows, 1):
+            print(i, "*" if item["name"] == args.active else " ", item["backend"],
+                  item["name"], item["description"], item.get("preparation") or "")
+        pick = input("Select configuration # / New / Available parameters / Refresh / Enter back: ").lower()
+        if not pick:
+            return None
+        if pick == "a":
+            parameters(args)
+        if pick == "n":
+            new = name(input("New launch name: "))
+            directory.mkdir(exist_ok=True)
+            with (directory / (new + ".yaml")).open("x", encoding="utf8") as out:
+                out.write("mode: serve\nensemble: daily\n")
+            edit(directory / (new + ".yaml"))
+        if not pick.isdecimal() or not 0 < int(pick) <= len(rows):
+            continue
+        item = rows[int(pick)-1]
+        path = directory / (name(item["name"]) + ".yaml")
+        print("Pending preview (configured):", json.dumps(item, indent=2, ensure_ascii=False))
+        files = [path] + [root / p.removeprefix("instance/") for p in item.get("sources", [])
+                          if p.startswith(("instance/ensembles/", "instance/profiles/", "instance/engines/"))]
+        for i, file in enumerate(files, 1):
+            print(i, file.relative_to(root))
+        action = ""
+        if "mode" in item and not item["preparation"]:
+            if item["mode"] != "serve":
+                action = "Run once"
+            elif args.aiw or item["backend"] == "llama.cpp":
+                action = "Start"
+            else:
+                print("Use AIW for supervised Strata.")
+        choice = input(f"Edit # / Copy # / {action} / Enter back: ").lower().split()
+        if choice and choice[0] in ("e", "c"):
+            index = int(choice[1]) if len(choice) == 2 else 1
+            require(1 <= index <= len(files), "Invalid reference.")
+            file = files[index-1]
+            if choice[0] == "c":
+                copy = file.with_name(name(input("New name: ")) + ".yaml")
+                with copy.open("xb") as out:
+                    out.write(file.read_bytes())
+                file = copy
+            edit(file)
+        elif action and choice == [action[0].lower()]:
+            return item
+
+
+def command(runtime):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    for flag in ("--instance", "--approved", "--expected", "--engine-root", "--data-root",
+                 "--native-models", "--api-port", "--router-port", "--snapshot"):
+        require_count = sum(arg.split("=", 1)[0] == flag for arg in runtime.argv)
+        if require_count > 1:
+            parser.error(f"Duplicate {flag}")
+    parser.add_argument("--instance", required=True)
+    for flag in ("engine-root", "data-root", "native-models", "snapshot"):
+        parser.add_argument("--" + flag, type=Path)
+    for flag in ("approved", "expected", "active", "default"):
+        parser.add_argument("--" + flag)
+    for flag in ("preview", "aiw"):
+        parser.add_argument("--" + flag, action="store_true")
+    parser.add_argument("--router-port", type=int, default=18041)
+    parser.add_argument("--api-port", type=int)
+    interactive = runtime.argv[0] == "inference"
+    if not interactive:
+        parser.add_argument("launch")
+    args, extra = parser.parse_known_args(runtime.argv[1:])
+    args.build = Path(runtime.bin_dir) if runtime.bin_dir else None
+    args.models = Path(runtime.model_root) if runtime.model_root else None
+    try:
+        root = core.PROJECT_ROOT / "instances" / name(args.instance)
+        require((root / "instance.yaml").is_file(), "Choose an existing instance.")
+        require(not interactive or not extra, "Use launch for CLI overrides.")
+        with redirect_stdout(sys.stderr):
+            chosen = menu(root, args) if interactive else None
+            if interactive and not chosen:
+                return None, False
+            view, payload = inspect_launch(root, chosen["name"] if chosen else args.launch, args, extra)
+            require(not chosen or view == chosen, "Selection changed. Preview again.")
+        if args.preview or args.aiw:
+            print(json.dumps(view, ensure_ascii=True, indent=2))
+            return None, False
+        require(not view["preparation"], view["preparation"])
+        for digest in (args.approved, args.expected):
+            require(digest is None or digest == view["digest"], "Reviewed launch changed.")
+        if view["backend"] == "strata":
+            require(args.snapshot and args.approved, "Start Strata from AIW. Use --preview for local review.")
+            publish(args.snapshot, payload)
+            return None, False
+        require(not args.snapshot, "Snapshots require Strata.")
+        if args.api_port:
+            payload.extend(["--api-port", str(args.api_port)])
+        return payload, bool(args.approved)
+    except (PlanError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise SystemExit(str(exc) if isinstance(exc, PlanError) else "Action failed: " + type(exc).__name__) from None
