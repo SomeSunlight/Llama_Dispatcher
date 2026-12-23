@@ -83,11 +83,6 @@ That boundary is intentional:
 
 ### Fresh Install / Attach an Instance
 
-For saved llama.cpp launches, copy [runtime.example.yaml](runtime.example.yaml)
-to `runtime.local.yaml` in the Dispatcher checkout once. Verify the build
-and model directories before opening [Inference](docs/saved-launches.md).
-Keep this ignored file outside the instance repository.
-
 Clone the instance directly into the desired `instances/<name>` directory:
 
 ```bash
