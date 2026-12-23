@@ -1,8 +1,14 @@
 # STATE — Llama Dispatcher (2026-12-07)
 
+## Active work — local runtime and remote inventory
+
+[Dispatcher #49](https://github.com/SomeSunlight/Llama_Dispatcher/issues/49) and [AIW #100](https://github.com/SomeSunlight/ai-workstation/issues/100) continue on `feature/47-inference-launches` in [Dispatcher #48](https://github.com/SomeSunlight/Llama_Dispatcher/pull/48) and [AIW #99](https://github.com/SomeSunlight/ai-workstation/pull/99). Starting review heads were b06f736 and 14381fb. Check PLAN first. Never reset a newer review head to these starting revisions.
+
+The development sandbox has no live Windows host access. Collect one private report on the host, transfer it manually and keep it out of Git and issues. The accepted host remains unchanged. The Dispatcher owns local runtime resolution outside instances. AIW owns service state, approvals and recovery. Existing installation directories and active versions are unknown until observed.
+
 ## Review candidate #47
 
-Based on main d172d0b including #46. See [saved launches](docs/saved-launches.md). Offline checks only. Owner will try both PRs on the existing S08 host.
+Based on main d172d0b including #46. See [saved launches](docs/saved-launches.md). Offline checks only. Superseded by the local runtime work above.
 
 > **Current accepted baseline and next gate.** This file is a concise operational snapshot, not a replacement for [PLAN.md](PLAN.md), [CONTEXT.md](CONTEXT.md) or the separately versioned instance configuration. Only accepted facts go here; future intentions are identified explicitly.
 
