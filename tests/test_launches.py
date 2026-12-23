@@ -100,6 +100,35 @@ class Saved(unittest.TestCase):
             with self.assertRaises(PlanError):
                 runtime_paths(runtime, {"build": "missing"})
 
+    def test_named_strata_catalog_and_pinned_replay(self):
+        import yaml
+        from launches import runtime_command
+        f = self.fixture(native.LaunchPlanTests)
+        self.args.engine_root = None
+        example = {"llama_cpp": {"default_build": "stable", "builds": {"stable": str(f.root)},
+                                  "model_root": str(f.root)}}
+        (f.root / "runtime.example.yaml").write_text(yaml.safe_dump(example))
+        argv = ["--init", str(f.terminal), str(f.terminal), str(f.terminal / "worker/models")]
+        text = "mode: serve\nensemble: strata-roles\n"
+        with patch.object(core, "PROJECT_ROOT", f.root):
+            runtime_command(argv)
+            file = f.root / "runtime.local.yaml"
+            original = file.read_bytes()
+            with self.assertRaises(SystemExit):
+                runtime_command(argv)
+            self.assertEqual(file.read_bytes(), original)
+            first, _ = self.resolve(text)
+            named, _ = self.resolve(text + "installation: stable")
+            self.assertEqual(first, named)
+            self.assertEqual(first["roots"]["engine"], str(f.terminal))
+            with self.assertRaisesRegex(PlanError, "Unknown Strata"):
+                self.resolve(text + "installation: other")
+            with self.assertRaisesRegex(PlanError, "only to llama.cpp"):
+                self.resolve(text + "build: stable")
+            file.write_text("invalid")
+            self.args.engine_root, self.args.data_root, self.args.native_models = map(Path, argv[1:])
+            self.assertEqual(first, self.resolve(text)[0])
+
     def test_parity(self):
         f = self.fixture(legacy.CompilerCharacterization)
         (self.root / "text.txt").touch()

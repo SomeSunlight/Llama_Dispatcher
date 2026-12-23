@@ -135,6 +135,9 @@ def install_runtime_overrides(bin_dir: str | None, model_root: str | None):
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["runtime"]:
+        from launches import runtime_command
+        return runtime_command(sys.argv[2:])
     if sys.argv[1:2] == ["plan"]:
         from launch_plan import main as plan_main
         raise SystemExit(plan_main(sys.argv[2:]))

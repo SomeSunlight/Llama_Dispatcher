@@ -4,11 +4,17 @@
 
 [Dispatcher #49](https://github.com/SomeSunlight/Llama_Dispatcher/issues/49) and [AIW #100](https://github.com/SomeSunlight/ai-workstation/issues/100) continue on `feature/47-inference-launches` in [Dispatcher #48](https://github.com/SomeSunlight/Llama_Dispatcher/pull/48) and [AIW #99](https://github.com/SomeSunlight/ai-workstation/pull/99). Starting review heads were b06f736 and 14381fb. Check PLAN first. Never reset a newer review head to these starting revisions.
 
-The development sandbox has no live Windows host access. Collect one private report on the host, transfer it manually and keep it out of Git and issues. The accepted host remains unchanged. The Dispatcher owns local runtime resolution outside instances. AIW owns service state, approvals and recovery. Existing installation directories and active versions are unknown until observed.
+The private inventory was received and reconciled. Do not request another report or commit host data.
+The observed native engine matched the snapshot. Its executable comes from native JSON.
+Terminal, data and model paths can be initialized once in Dispatcher via AIW menu 6.
+The owner corrected the llama.cpp example path after the inventory. Its receipt and files
+are unverified until checked locally. Only the operator can accept a receipt-free build.
+Local acceptance never overrides invalid receipts or changes the Strata maintenance gate.
 
-Offline checkpoint for #49. Saved launches reference existing sources. Dispatcher resolves local build names, then constrains the managed router in memory. See docs/saved-launches.md. Resume with a private inventory from AIW #100. No machine paths belong in shared instances.
-
-Both implementation heads passed CI on 2026-12-23. See [Dispatcher e9cc6f5](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/51380719088), [AIW 46f2616](https://github.com/SomeSunlight/ai-workstation/actions/runs/51380363213) and [Windows qualification](https://github.com/SomeSunlight/ai-workstation/actions/runs/51380363212). The next step requires the operator report. No live Windows GPU or client acceptance has taken place.
+Resume with the paired PR checks and operator acceptance on the existing Windows host.
+Use menu 6 to review local paths, then menu 5 to select an ensemble. Check existing clients
+through Caddy and restore the original host before reverting Git revisions. No host changes,
+new local approvals, GPU runs or automatic merges occurred in the development sandbox.
 
 ## Review candidate #47
 

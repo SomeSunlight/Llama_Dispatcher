@@ -2,7 +2,10 @@
 
 ## One-time machine setup
 
-Copy `runtime.example.yaml` to `runtime.local.yaml` beside the Dispatcher README.
+On an installed Windows AIW host choose **6 → i** to create
+`runtime.local.yaml` once and open it. **6 → e** reopens the existing file.
+Standalone users can copy `runtime.example.yaml` beside the Dispatcher README
+as `runtime.local.yaml`. Run `uv run src/dispatcher.py runtime` to inspect local paths.
 Set `llama_cpp.model_root` and the absolute directory for each entry under
 `llama_cpp.builds`. Check that the example stable directory actually contains
 the installed binaries. Choose a key with `default_build`. This file stays
@@ -21,8 +24,13 @@ build: stable
 
 Omit `build` to follow the local default. Explicit binary and model arguments
 take precedence, followed by LLAMA_MODEL_ROOT for models. Keep machine paths
-out of portable YAML. Strata uses the existing host snapshot and rejects
-llama.cpp build names.
+out of portable YAML. For Strata, use `installation: stable` or omit it for
+`strata.default_installation`. Each named entry in `strata.installations` has
+`terminal`, `data_root` (native JSON directory) and `model_root`. The native
+JSON still owns the engine path. The initial values come from the original
+host snapshot. Approved invocations use explicit paths. A different Terminal
+or engine requires the existing AIW maintenance review before managed use.
+A catalog change alone never authorizes a new binary.
 
 The ensemble defines roles, the profiles define models and the launch selects
 what to run. Edits to shared sources affect all future selections using them.

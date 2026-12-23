@@ -71,18 +71,77 @@ def project_router(config, aliases, port):
             "engine": {**config.get("engine", {}), "host": "127.0.0.1", "port": port}}
 
 
+CATALOG = "runtime.local.yaml"
+NATIVE_FIELDS = ("terminal", "data_root", "model_root")
+
+
+def validate_catalog(doc):
+    keys(doc, ("llama_cpp",), ("strata",))
+    local = keys(doc["llama_cpp"], ("model_root", "default_build", "builds"))
+    paths = [local["model_root"]]
+    for section, default, group in (("llama_cpp", "default_build", "builds"),
+                                    ("strata", "default_installation", "installations")):
+        if section not in doc:
+            continue
+        entry = doc[section]
+        if section == "strata":
+            keys(entry, (default, group))
+        items = entry[group]
+        require(isinstance(items, dict) and name(entry[default]) in items,
+                "Check the default in runtime.local.yaml for " + section)
+        for key, value in items.items():
+            name(key)
+            if section == "strata":
+                paths.extend(keys(value, NATIVE_FIELDS).values())
+            else:
+                paths.append(value)
+    require(all(isinstance(path, str) and Path(path).is_absolute() for path in paths),
+            "Use absolute paths in runtime.local.yaml.")
+    return doc
+
+
+def runtime_command(argv):
+    parser = argparse.ArgumentParser(description="Show the local catalog or initialize it once.")
+    parser.add_argument("--init", nargs=3, metavar=("TERMINAL", "DATA", "MODELS"))
+    args = parser.parse_args(argv)
+    try:
+        if args.init:
+            doc = intent(core.PROJECT_ROOT, "runtime.example.yaml", {})
+            doc["strata"] = {"default_installation": "stable",
+                             "installations": {"stable": dict(zip(NATIVE_FIELDS, args.init))}}
+            validate_catalog(doc)
+            with (core.PROJECT_ROOT / CATALOG).open("x", encoding="utf8") as stream:
+                yaml.safe_dump(doc, stream, sort_keys=False)
+        print(json.dumps(validate_catalog(intent(core.PROJECT_ROOT, CATALOG, {}))))
+    except (OSError, PlanError) as exc:
+        parser.error(str(exc))
+
+
+def native_paths(args, doc):
+    explicit = (args.engine_root, args.data_root, args.native_models)
+    if all(explicit):
+        return explicit
+    if not (core.PROJECT_ROOT / CATALOG).exists():
+        require("installation" not in doc, "Define the Strata installation in runtime.local.yaml.")
+        return explicit
+    local = validate_catalog(intent(core.PROJECT_ROOT, CATALOG, {})).get("strata")
+    if not local:
+        require("installation" not in doc, "Missing strata section in runtime.local.yaml.")
+        return explicit
+    key = name(doc.get("installation", local["default_installation"]))
+    require(key in local["installations"], "Unknown Strata installation: " + key)
+    selected = local["installations"][key]
+    return tuple(value or Path(selected[field]) for value, field in zip(explicit, NATIVE_FIELDS))
+
+
 def runtime_paths(runtime, doc):
     build, models = runtime.bin_dir, runtime.model_root
-    filename = "runtime.local.yaml"
+    filename = CATALOG
     if not (core.PROJECT_ROOT / filename).exists() or (build and models):
         require(build or "build" not in doc, "Define the named build in runtime.local.yaml.")
         return build, models
-    catalog = intent(core.PROJECT_ROOT, filename, {})
-    keys(catalog, ("llama_cpp",), ())
-    local = catalog["llama_cpp"]
-    keys(local, ("model_root", "default_build", "builds"), ())
+    local = validate_catalog(intent(core.PROJECT_ROOT, filename, {}))["llama_cpp"]
     builds = local["builds"]
-    require(isinstance(builds, dict), "Expected a builds mapping in runtime.local.yaml.")
     if not build:
         key = name(doc.get("build", local["default_build"]))
         require(key in builds, "Unknown build in runtime.local.yaml: " + key)
@@ -102,7 +161,7 @@ def resolve(root, launch, args, extra=()):
 
     identity = read("instance.yaml")
     doc = read(f"launches/{name(launch)}.yaml")
-    keys(doc, ("mode",), ("description", "profile", "ensemble", "dataset", "options", "build"))
+    keys(doc, ("mode",), ("description", "profile", "ensemble", "dataset", "options", "build", "installation"))
     mode = doc["mode"]
     require(mode in ("serve", "bench", "eval"), "Expected serve, bench or eval.")
     require(("ensemble" in doc) != ("profile" in doc), "Choose exactly one ensemble or profile.")
@@ -111,6 +170,9 @@ def resolve(root, launch, args, extra=()):
     require(("dataset" in doc) == (mode == "eval"), "Specify dataset only and always for Eval.")
     target = name(doc[field])
     config = read(f"{field}s/{target}.yaml")
+    if "installation" in doc:
+        name(doc["installation"])
+        require("plan_version" in config, "Installation selection applies only to Strata.")
     if "build" in doc:
         name(doc["build"])
         require("plan_version" not in config, "Build selection applies only to llama.cpp.")
@@ -148,7 +210,8 @@ def resolve(root, launch, args, extra=()):
                 saved=saved, cli=overrides, preparation=None)
     require(isinstance(view["description"], str), "Expected text description.")
     if native:
-        require(args.engine_root, "Supply --engine-root for the installed Strata Terminal.")
+        roots = native_paths(args, doc)
+        require(roots[0], "Supply --engine-root for the installed Strata Terminal.")
         requirements = profiles[0].get("requires", {})
         if "context" in values:
             ctx = str(values["context"]).lower()
@@ -157,7 +220,7 @@ def resolve(root, launch, args, extra=()):
                     "Context conflicts with profile. Copy the profile for this experiment.")
         require(not (requirements.get("vision") and values.get("vision") == "off"),
                 "Vision required. Copy the profile for this experiment.")
-        bundle = compile_plan(root, target, args.engine_root, args.data_root, args.native_models,
+        bundle = compile_plan(root, target, *roots,
                               parallel=values.get("parallel"))
         plan = bundle["plan.json"]
         service = plan["services"][engine]
@@ -168,6 +231,7 @@ def resolve(root, launch, args, extra=()):
                     model=service["readiness"]["model"], argv=service["argv"],
                     digest=plan["plan_digest"], sources=list(plan["sources"]), service=engine)
         view["machine_guid"] = plan["machine_guid"]
+        view["roots"] = service["roots"]
         view["native_config"] = profiles[0]["native_config"]
         view["requirements"] = requirements
         view["changes"] = {k: {"origin": "launch", "requested": v,
@@ -295,13 +359,14 @@ def parameters(args):
         print(mode, "positive integers:", ", ".join(sorted(flags)))
     print('Serve/Eval flash-attn: "on", "off", "auto". Strata setup: context, vision, mtp.')
     print("Examples: examples/launches. Use legacy CLI for other installed flags.")
-    if args.build:
+    if args.build and not getattr(args, "aiw", False):
         for binary in ("llama-server", "llama-bench", "llama-perplexity"):
             path = args.build / (binary + (".exe" if os.name == "nt" else ""))
             if path.is_file() and input(f"Show {binary} --help? [y/N] ") == "y":
                 subprocess.run([str(path), "--help"], stdout=sys.stderr, timeout=30)
-    if args.engine_root:
-        exe = args.engine_root / (".venv/Scripts/strata.exe" if os.name == "nt" else ".venv/bin/strata")
+    terminal = getattr(args, "help_terminal", None) or args.engine_root
+    if terminal:
+        exe = terminal / (".venv/Scripts/strata.exe" if os.name == "nt" else ".venv/bin/strata")
         print("Run config JSON comes from setup. Operator profiles layer server settings on JSON.")
         if input("Show native launch help and list presets? [y/N] ") == "y":
             subprocess.run([str(exe), "launch", "--help"], stdout=sys.stderr, timeout=30)
@@ -379,6 +444,8 @@ def preview(item):
         print("Cannot start:", item["description"])
         return
     print("Configured:", item["backend"], "|", item["mode"], "|", item["source"])
+    for key, path in item.get("roots", {}).items():
+        print("Strata", key, path)
     if item.get("bin_dir"):
         print("Build:", item["bin_dir"])
         print("Models:", item["model_root"])
@@ -508,6 +575,7 @@ def command(runtime, settings):
         parser.add_argument("--" + flag, action="store_true")
     parser.add_argument("--new", action="store_true")
     parser.add_argument("--baseline")
+    parser.add_argument("--help-terminal", type=Path)
     parser.add_argument("--gateway-alias", action="append", default=[])
     parser.add_argument("--router-port", type=int, default=18041)
     parser.add_argument("--api-port", type=int)

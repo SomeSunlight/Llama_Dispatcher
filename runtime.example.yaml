@@ -3,4 +3,12 @@ llama_cpp:
   model_root: 'C:\Services\AI'
   default_build: stable
   builds:
-    stable: 'C:\llama-cpp\server\server_01_CuDA_12_4_b13171'
+    stable: 'C:\Services\AI\server\server_01_CUDA_12_4_b13171'
+# AIW menu 6 can fill these from the original Strata snapshot.
+# strata:
+#   default_installation: stable
+#   installations:
+#     stable:
+#       terminal: 'C:\Strata\terminal'
+#       data_root: 'C:\path\to\native-configs'
+#       model_root: 'C:\path\to\strata-models'
