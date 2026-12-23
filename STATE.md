@@ -11,6 +11,8 @@ The owner corrected the llama.cpp example path after the inventory. Its receipt 
 are unverified until checked locally. Only the operator can accept a receipt-free build.
 Local acceptance never overrides invalid receipts or changes the Strata maintenance gate.
 
+The launch menu displays the instance supplied by AIW. Press a in a preview for parameters specific to the selected launch, or a in the list to choose a launch type. Existing filenames and the handoff contract remain unchanged.
+
 Resume with the paired PR checks and operator acceptance on the existing Windows host.
 Use menu 6 to review local paths, then menu 5 to select an ensemble. Check existing clients
 through Caddy and restore the original host before reverting Git revisions. No host changes,

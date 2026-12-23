@@ -13,13 +13,21 @@ outside Git and outside all instances. Direct legacy commands still work.
 
 ## Create a launch
 
-In AIW choose **5 Inference → 1**, enter `daily` and choose the existing
-llama.cpp ensemble by number. Only `launches/daily.yaml` opens for editing.
+In AIW choose **5 Inference → 1**, enter `daily_llama_cpp` and choose the existing
+llama.cpp ensemble by number. Only `launches/daily_llama_cpp.yaml` opens for editing.
+Use a distinct name such as `daily_strata` for the second launch. Both use the
+same directory. The filename is a label. The referenced ensemble selects the backend.
+
+AIW reads `instance` from the original host snapshot's `plan.json` and passes
+`--instance` automatically. The menu shows the instance directory name.
+For example, `--instance Lab` looks in `instances/Lab/launches/`. Leave the
+instance out of both the launch YAML and the local runtime catalog.
+
+Start by inheriting the ensemble and profile settings.
 
 ```yaml
 mode: serve
 ensemble: "3090"
-build: stable
 ```
 
 Omit `build` to follow the local default. Explicit binary and model arguments
@@ -51,7 +59,14 @@ uv run src/dispatcher.py launch llama-long-context --instance Lab --bin-dir /opt
 Enter a number for the pending preview. Choose **e** to edit or **c** to copy,
 then select a file number. Update its parent's reference.
 Use VISUAL or EDITOR to choose the editor. **n** creates a launch from an ensemble,
-**r** rescans, **a** lists saved parameters and offers installed help.
+**r** rescans. Press **a** in a preview for the selected launch only.
+From the list, **a** lets you choose a launch type first.
+
+For llama.cpp ensembles, `options` accepts only `models-max`, `threads-http`
+and `timeout`. Set context and parallelism in the referenced model profiles.
+For Strata, `parallel` is the only direct server override. Context, vision
+and MTP require setup. See the Strata instructions below.
+
 Review the native arguments, sources, sampling policies and overrides.
 Standalone status is unknown outside the foreground process. Omit
 `--preview` to run llama.cpp and use Ctrl+C to stop foreground Serve.

@@ -354,21 +354,85 @@ def edit(path):
     subprocess.run([*command, str(path)], check=True, stdout=sys.stderr)
 
 
-def parameters(args):
-    for mode, flags in POSITIVE.items():
-        print(mode, "positive integers:", ", ".join(sorted(flags)))
-    print('Serve/Eval flash-attn: "on", "off", "auto". Strata setup: context, vision, mtp.')
-    print("Examples: examples/launches. Use legacy CLI for other installed flags.")
-    if args.build and not getattr(args, "aiw", False):
-        for binary in ("llama-server", "llama-bench", "llama-perplexity"):
-            path = args.build / (binary + (".exe" if os.name == "nt" else ""))
-            if path.is_file() and input(f"Show {binary} --help? [y/N] ") == "y":
-                subprocess.run([str(path), "--help"], stdout=sys.stderr, timeout=30)
+PARAMETER_TOPICS = {
+    "router": "llama.cpp | Serve an ensemble",
+    "strata": "Strata | Serve an ensemble",
+    "serve": "llama.cpp | Serve a single profile (standalone)",
+    "bench": "llama.cpp | Benchmark a profile",
+    "eval": "llama.cpp | Evaluate a profile",
+}
+
+PARAMETER_HELP = {
+    "models-max": "Maximum number of loaded models",
+    "threads-http": "HTTP worker threads",
+    "timeout": "Network timeout in seconds",
+    "ctx-size": "Context size in tokens",
+    "parallel": "Concurrent request slots",
+    "threads": "CPU threads",
+    "batch-size": "Logical batch size in tokens",
+    "ubatch-size": "Physical batch size in tokens",
+    "pp": "Prompt processing tokens",
+    "tg": "Generated tokens",
+    "repetitions": "Benchmark repetitions",
+}
+
+
+def parameters(args, item=None):
+    if item is None:
+        topics = list(PARAMETER_TOPICS)
+        print("\n=== Available parameters | Choose a launch type ===")
+        for index, key in enumerate(topics, 1):
+            print(f"  {index}  {PARAMETER_TOPICS[key]}")
+        print("  Enter  Back")
+        pick = input("Launch type: ").strip()
+        if not pick.isdecimal() or not 1 <= int(pick) <= len(topics):
+            return
+        kind = topics[int(pick) - 1]
+    elif item["backend"] == "strata":
+        kind = "strata"
+    else:
+        kind = "router" if "aliases" in item else item["mode"]
+
+    print(f"\n=== {PARAMETER_TOPICS[kind]} ===")
+    if item:
+        print(f"File: launches/{item['name']}.yaml")
+    print("Omit options to inherit the existing settings.")
+    if kind == "strata":
+        print("Optional top-level key: installation (name from runtime.local.yaml)")
+        print("\nUnder options:")
+        print("  parallel: Concurrent request slots (1 to 1024)")
+        print("\nSetup only: these options require a new native run configuration.")
+        print("  context: Context size, for example 64k")
+        print('  vision: "on" or "off"')
+        print('  mtp: "on" or "off"')
+        print("Remove setup options before starting the server.")
+        strata_help(args)
+        return
+
+    print("Optional top-level key: build (name from runtime.local.yaml)")
+    print("\nUnder options (positive integers):")
+    for key in sorted(POSITIVE[kind]):
+        print(f"  {key}: {PARAMETER_HELP[key]}")
+    if kind in ("serve", "eval"):
+        print('\nAlso under options: flash-attn accepts "on", "off" or "auto".')
+    if kind == "router":
+        print("\nSet context size and parallel slots in the model profiles.")
+    if getattr(args, "aiw", False):
+        return
+    build = Path(item["bin_dir"]) if item and item.get("bin_dir") else args.build
+    if build:
+        binary = {"bench": "llama-bench", "eval": "llama-perplexity"}.get(kind, "llama-server")
+        path = build / (binary + (".exe" if os.name == "nt" else ""))
+        if path.is_file() and input(f"Show {binary} --help? [y/N] ") == "y":
+            subprocess.run([str(path), "--help"], stdout=sys.stderr, timeout=30)
+
+
+def strata_help(args):
     terminal = getattr(args, "help_terminal", None) or args.engine_root
     if terminal:
         exe = terminal / (".venv/Scripts/strata.exe" if os.name == "nt" else ".venv/bin/strata")
         print("Run config JSON comes from setup. Operator profiles layer server settings on JSON.")
-        if input("Show native launch help and list presets? [y/N] ") == "y":
+        if input("Show installed Strata help and presets? [y/N] ") == "y":
             subprocess.run([str(exe), "launch", "--help"], stdout=sys.stderr, timeout=30)
 
             def query(*flags):
@@ -384,7 +448,8 @@ def parameters(args):
             pick = input("Preset number for native plan (may query feed), Enter cancels: ")
             if pick.isdecimal() and 0 < int(pick) <= len(presets):
                 plan = query("--preset", presets[int(pick)-1]["name"], "--plan")["plan"]
-                print({k: plan["settings"].get(k) for k in ("context", "vision", "parallel", "mtp")})
+                for key in ("context", "vision", "parallel", "mtp"):
+                    print(f"  {key}: {plan['settings'].get(key, 'unknown')}")
                 print("Model:", (plan.get("model") or {}).get("title"),
                       "Download:", (plan.get("download") or {}).get("text"))
 
@@ -398,7 +463,11 @@ def new_launch(root, args):
         choices.extend(sorted((root / "profiles").glob("*.yaml")))
     print("Choose an existing ensemble." if args.aiw else "Choose an existing ensemble or profile.")
     print("The ensemble, profiles and engine stay shared. No service starts.")
-    new = input("Launch name, e.g. daily (Enter cancels): ").strip()
+    print("Instance:", root.name)
+    print("Use a different name for each launch. Examples:")
+    print("  llama.cpp: daily_llama_cpp")
+    print("  Strata:    daily_strata")
+    new = input("Launch name without .yaml (Enter cancels): ").strip()
     if not new:
         return
     launch = root / "launches" / (name(new) + ".yaml")
@@ -445,7 +514,7 @@ def preview(item):
         return
     print("Configured:", item["backend"], "|", item["mode"], "|", item["source"])
     for key, path in item.get("roots", {}).items():
-        print("Strata", key, path)
+        print(f"Strata {key}: {path}")
     if item.get("bin_dir"):
         print("Build:", item["bin_dir"])
         print("Models:", item["model_root"])
@@ -477,6 +546,7 @@ def menu(root, args):
         if not create:
             rows = discover(root, args)
             print("\n=== Saved start configurations ===")
+            print("Instance:", root.name, "(supplied by AIW)" if args.aiw else "(--instance)")
             if not rows:
                 print("No saved configurations yet. Press n to create one from an existing ensemble.")
             for i, item in enumerate(rows, 1):
@@ -513,6 +583,7 @@ def menu(root, args):
             continue
         path = directory / (item["name"] + ".yaml")
         preview(item)
+        print("Instance:", root.name, "(supplied by AIW)" if args.aiw else "(--instance)")
         files = [path] + [root / p.removeprefix("instance/") for p in item.get("sources", [])
                           if p.startswith(("instance/ensembles/", "instance/profiles/", "instance/engines/"))]
         action = ""
@@ -527,11 +598,16 @@ def menu(root, args):
             print()
             if action:
                 print(f"  {action[0].lower()}  {action}" + (" via AIW (confirmation follows)" if args.aiw else ""))
+            if "mode" in item:
+                print("  a  Available parameters for this launch")
             print("  e  Edit a YAML file")
             print("  c  Copy a YAML file")
             print("  t  Technical details")
             print("  Enter  Back")
             choice = input("Choice: ").lower().split()
+            if choice == ["a"] and "mode" in item:
+                parameters(args, item)
+                continue
             if choice != ["t"]:
                 break
             visible = {k: v for k, v in item.items() if k not in ("digest", "sources", "machine_guid")}

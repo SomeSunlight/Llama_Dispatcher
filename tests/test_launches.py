@@ -57,6 +57,9 @@ class Saved(unittest.TestCase):
             chosen = menu(self.root, args)
         self.assertEqual(chosen["name"], "daily")
         self.assertIn("Preview | daily", output.getvalue())
+        self.assertIn("daily_llama_cpp", output.getvalue())
+        self.assertIn("daily_strata", output.getvalue())
+        self.assertIn(f"Instance: {self.root.name} (supplied by AIW)", output.getvalue())
         self.assertIn("Start via AIW", output.getvalue())
         self.assertIn("\n  e  Edit a YAML file\n  c  Copy a YAML file\n  t  Technical details\n", output.getvalue())
         self.assertNotIn('"argv"', output.getvalue())
@@ -237,6 +240,38 @@ class Saved(unittest.TestCase):
         self.assertNotEqual(subprocess.run(command, cwd=repo, capture_output=True).returncode, 0)
         self.assertFalse((root / "data").exists())
 
+    def test_parameter_help_matches_each_launch_type(self):
+        import io
+        from launches import parameters, POSITIVE, PARAMETER_TOPICS
+        args = SimpleNamespace(aiw=True, engine_root=None)
+        for index, kind in enumerate(PARAMETER_TOPICS, 1):
+            with self.subTest(kind=kind), patch("builtins.input", side_effect=[str(index)]), \
+                    patch("sys.stdout", new_callable=io.StringIO) as output:
+                parameters(args)
+                page = output.getvalue().split("  Enter  Back")[-1]
+                for flag in POSITIVE[kind]:
+                    self.assertIn(f"  {flag}:", page)
+                self.assertEqual("flash-attn" in page, kind in ("serve", "eval"))
+                self.assertEqual("Setup only" in page, kind == "strata")
+                self.assertEqual("models-max" in page, kind == "router")
+                self.assertEqual("installation (" in page, kind == "strata")
+                self.assertEqual("build (" in page, kind != "strata")
+
+    def test_router_preview_explains_only_router_options(self):
+        import io
+        from launches import menu
+        self.fixture(legacy.CompilerCharacterization)
+        self.resolve("mode: serve\nensemble: test")
+        args = self.args
+        args.new, args.active, args.build = False, None, None
+        with patch("builtins.input", side_effect=["1", "a", "", ""]), \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertIsNone(menu(self.root, args))
+        page = output.getvalue().split("File: launches/demo.yaml")[-1]
+        self.assertIn("models-max:", page)
+        self.assertNotIn("vision:", page)
+        self.assertNotIn("ctx-size:", page)
+
     def test_terminal_preset_plan_is_explicit_and_filtered(self):
         import io
         from launches import parameters
@@ -246,7 +281,7 @@ class Saved(unittest.TestCase):
             {"schema_version": 1, "ok": True, "plan": {
                 "settings": {"context": 131072, "extra": native.SECRET}, "flags": native.SECRET}},
         ]
-        with patch("builtins.input", side_effect=["y", "1"]), patch("subprocess.run"), \
+        with patch("builtins.input", side_effect=["2", "y", "1"]), patch("subprocess.run"), \
                 patch("subprocess.check_output", side_effect=list(map(json.dumps, replies))) as query, \
                 patch("sys.stdout", new_callable=io.StringIO) as output:
             parameters(SimpleNamespace(build=None, engine_root=Path("Terminal")))
