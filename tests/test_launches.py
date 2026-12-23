@@ -276,6 +276,8 @@ class Saved(unittest.TestCase):
         import io
         from launches import parameters
 
+        terminal = self.fixture(native.LaunchPlanTests).terminal
+        (terminal / "strata.py").touch()
         replies = [
             {"schema_version": 1, "ok": True, "presets": [{"name": "Example"}]},
             {"schema_version": 1, "ok": True, "plan": {
@@ -284,11 +286,28 @@ class Saved(unittest.TestCase):
         with patch("builtins.input", side_effect=["2", "y", "1"]), patch("subprocess.run"), \
                 patch("subprocess.check_output", side_effect=list(map(json.dumps, replies))) as query, \
                 patch("sys.stdout", new_callable=io.StringIO) as output:
-            parameters(SimpleNamespace(build=None, engine_root=Path("Terminal")))
+            parameters(SimpleNamespace(build=None, engine_root=terminal))
+            self.assertEqual(query.call_args.args[0][1], str(terminal / "strata.py"))
+            self.assertEqual(query.call_args.kwargs["cwd"], terminal)
             self.assertIn("--list-presets", query.call_args_list[0].args[0])
             self.assertIn("--plan", query.call_args_list[1].args[0])
             self.assertIn("131072", output.getvalue())
             self.assertNotIn(native.SECRET, output.getvalue())
+
+    def test_strata_help_failure_returns_to_menu(self):
+        import io
+        from launches import strata_help
+
+        terminal = self.fixture(native.LaunchPlanTests).terminal
+        with patch("builtins.input", return_value="y"), patch("subprocess.run", side_effect=FileNotFoundError) as run, \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            strata_help(self.args)
+            run.assert_not_called()
+            (terminal / "strata.py").touch()
+            strata_help(self.args)
+            run.assert_called_once()
+            self.assertIn("help unavailable", output.getvalue())
+            self.assertIn("lookup failed", output.getvalue())
 
     def test_reviewed_parallel_recompiles(self):
         from aiw_handoff import checked_snapshot

@@ -14,7 +14,10 @@ Local acceptance never overrides invalid receipts or changes the Strata maintena
 The launch menu displays the instance supplied by AIW. Press a in a preview for parameters specific to the selected launch, or a in the list to choose a launch type. Existing filenames and the handoff contract remain unchanged.
 
 Resume with the paired PR checks and operator acceptance on the existing Windows host.
-Use menu 6 to review local paths, then menu 5 to select an ensemble. Check existing clients
+Use menu 6 for paths and menu 5 to create or edit launches. In Run and monitor,
+L selects a launch, S saves the tested running version without restarting and D restores it.
+Normal startup keeps the current selection. Strata help supports the Terminal Python entry
+point and the installed CLI. The optional lookup stays inside the menu on failure. Check existing clients
 through Caddy and restore the original host before reverting Git revisions. No host changes,
 new local approvals, GPU runs or automatic merges occurred in the development sandbox.
 

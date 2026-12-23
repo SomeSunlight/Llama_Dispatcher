@@ -10,6 +10,7 @@ Supersedes the automatic ensemble copy in #47. Fast Track CLOSED at the paired o
 - [x] Implement named Strata roots, corrected build discovery and explicit private acceptance for receipt-free builds.
 - [x] Cover drift, cancellation, precedence and legacy behavior. Document the paired handoff.
 - [x] #49 Separate parameter help by launch type, show the selected instance and suggest distinct filenames. Test the menu and update the guide.
+- [x] Paired follow-up #49 / AIW #100. Support the installed Strata help entry point, choose launches from Run and save a tested running selection. Cover cancellation and recovery.
 - [ ] Operator only after CI and review. Check the configured build, exercise the existing clients and verify recovery.
 
 

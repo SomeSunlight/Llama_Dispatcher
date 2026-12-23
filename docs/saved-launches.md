@@ -44,7 +44,10 @@ The ensemble defines roles, the profiles define models and the launch selects
 what to run. Edits to shared sources affect all future selections using them.
 AIW applies the permitted aliases and private loopback router in memory.
 Save and close the launch, review the preview, then press **s** to request
-activation. Use **5 → 2** after edits. Restart reuses the approved selection.
+activation. For daily use choose **1 → L** in AIW and select a launch.
+Use this after editing a launch, its dependencies or installation paths.
+**1 → 1** reuses the current selection. **1 → S** saves the running version
+after client testing. **1 → D** restores the saved version.
 
 Alternatively copy one [example](../examples/launches) to
 `instances/Lab/launches/` and replace its references with existing names.
@@ -121,7 +124,10 @@ strata serve --profile /path/to/run.json --plan --output json
 
 [Terminal launch](https://github.com/Niko1221/Strata/blob/v0.2.24/docs/TERMINAL_LAUNCH.md)
 plans can query the feed and do not provide the reviewed JSON handoff.
-Only the explicit parameters action invokes native discovery. Use
+Only the explicit parameters action invokes native discovery. The optional
+help uses the selected host Terminal's Python and `strata.py` or the installed
+CLI in its virtual environment. If the lookup fails, check the Terminal path
+in AIW menu 6. You can still browse the launch. Use
 [setup](https://github.com/Niko1221/Strata/blob/v0.2.24/docs/TERMINAL_QUICKSTART.md)
 in a separate candidate after review. Reference its filename and model_name
 as native_config and native_model in a copied Dispatcher profile. Never

@@ -406,7 +406,7 @@ def parameters(args, item=None):
         print('  vision: "on" or "off"')
         print('  mtp: "on" or "off"')
         print("Remove setup options before starting the server.")
-        strata_help(args)
+        strata_help(args, item)
         return
 
     print("Optional top-level key: build (name from runtime.local.yaml)")
@@ -427,31 +427,56 @@ def parameters(args, item=None):
             subprocess.run([str(path), "--help"], stdout=sys.stderr, timeout=30)
 
 
-def strata_help(args):
+def strata_help(args, item=None):
     terminal = getattr(args, "help_terminal", None) or args.engine_root
-    if terminal:
-        exe = terminal / (".venv/Scripts/strata.exe" if os.name == "nt" else ".venv/bin/strata")
-        print("Run config JSON comes from setup. Operator profiles layer server settings on JSON.")
-        if input("Show installed Strata help and presets? [y/N] ") == "y":
-            subprocess.run([str(exe), "launch", "--help"], stdout=sys.stderr, timeout=30)
+    if not terminal and item and not getattr(args, "aiw", False):
+        terminal = Path(item["roots"]["engine"])
+    if not terminal or input("Show installed Strata help and presets? [y/N] ").strip().lower() != "y":
+        return
+    terminal = terminal.absolute()
+    venv = terminal / (".venv/Scripts" if os.name == "nt" else ".venv/bin")
+    python = venv / ("python.exe" if os.name == "nt" else "python")
+    bundled = terminal / ("python/python.exe" if os.name == "nt" else "python/bin/python3")
+    script = terminal / "strata.py"
+    executable = venv / ("strata.exe" if os.name == "nt" else "strata")
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONNOUSERSITE="1", STRATA_NO_HANDOVER="1", STRATA_NO_ACQUIRE="1")
+    for key in ("PYTHONHOME", "PYTHONPATH"):
+        env.pop(key, None)
 
-            def query(*flags):
-                result = json.loads(subprocess.check_output(
-                    [str(exe), "launch", *flags, "--output", "json"], stderr=subprocess.DEVNULL, timeout=60))
-                require(result.get("schema_version") == 1 and result.get("ok") is True,
-                        "Unsupported native preset response. Reference a setup run config.")
-                return result
+    try:
+        if script.is_file() and (python.is_file() or bundled.is_file()):
+            command = [str(python if python.is_file() else bundled), str(script)]
+        elif executable.is_file():
+            command = [str(executable)]
+        else:
+            print("Strata help unavailable. Check the Terminal folder and its Python installation:", terminal)
+            return
+        subprocess.run([*command, "launch", "--help"], cwd=terminal, env=env,
+                       stdout=sys.stderr, timeout=30, check=True)
 
-            presets = query("--list-presets")["presets"]
-            for index, item in enumerate(presets, 1):
-                print(index, item["name"])
-            pick = input("Preset number for native plan (may query feed), Enter cancels: ")
-            if pick.isdecimal() and 0 < int(pick) <= len(presets):
-                plan = query("--preset", presets[int(pick)-1]["name"], "--plan")["plan"]
-                for key in ("context", "vision", "parallel", "mtp"):
-                    print(f"  {key}: {plan['settings'].get(key, 'unknown')}")
-                print("Model:", (plan.get("model") or {}).get("title"),
-                      "Download:", (plan.get("download") or {}).get("text"))
+        def query(*flags):
+            result = json.loads(subprocess.check_output(
+                [*command, "launch", *flags, "--output", "json"], cwd=terminal, env=env,
+                stderr=subprocess.DEVNULL, timeout=60))
+            require(result.get("schema_version") == 1 and result.get("ok") is True,
+                    "Unsupported native preset response.")
+            return result
+
+        presets = query("--list-presets")["presets"]
+        if not presets:
+            print("No saved Strata presets found.")
+            return
+        for index, preset in enumerate(presets, 1):
+            print(index, preset["name"])
+        pick = input("Preset number for native plan (may query feed), Enter cancels: ")
+        if pick.isdecimal() and 0 < int(pick) <= len(presets):
+            plan = query("--preset", presets[int(pick)-1]["name"], "--plan")["plan"]
+            for key in ("context", "vision", "parallel", "mtp"):
+                print(f"  {key}: {plan['settings'].get(key, 'unknown')}")
+            print("Model:", (plan.get("model") or {}).get("title"),
+                  "Download:", (plan.get("download") or {}).get("text"))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"Strata help or preset lookup failed ({type(exc).__name__}). Check Terminal:", terminal)
 
 
 def new_launch(root, args):
