@@ -5,7 +5,7 @@ Supersedes the automatic ensemble copy in #47. Fast Track ACTIVE through offline
 - [x] Open both issues and record the recovery boundary in both repositories before implementation.
 - [x] Check the inventory contract against the S07 plan and the installed instance layout.
 - [x] Resolve named llama.cpp builds and create reference-only launches, including managed projection without rewriting sources.
-- [ ] Document installation and verify both review heads. Record remaining operator gates.
+- [x] Document installation and verify both implementation heads. Record remaining operator gates.
 - [ ] With the private operator report, reconcile Strata dependencies, integrity evidence and operational history before qualifying another installation.
 
 Resume from the first unchecked item after inspecting current PR heads. Reuse existing branches and issues, preserve private files, and never regenerate a successful inventory solely because the session restarted.

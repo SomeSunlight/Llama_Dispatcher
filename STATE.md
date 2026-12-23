@@ -6,7 +6,9 @@
 
 The development sandbox has no live Windows host access. Collect one private report on the host, transfer it manually and keep it out of Git and issues. The accepted host remains unchanged. The Dispatcher owns local runtime resolution outside instances. AIW owns service state, approvals and recovery. Existing installation directories and active versions are unknown until observed.
 
-Offline checkpoint for #49. Saved launches reference existing sources. Dispatcher resolves local build names, then constrains the managed router in memory. See docs/saved-launches.md. Resume with the paired checks and a private inventory from AIW #100. No machine paths belong in shared instances.
+Offline checkpoint for #49. Saved launches reference existing sources. Dispatcher resolves local build names, then constrains the managed router in memory. See docs/saved-launches.md. Resume with a private inventory from AIW #100. No machine paths belong in shared instances.
+
+Both implementation heads passed CI on 2026-12-23. See [Dispatcher e9cc6f5](https://github.com/SomeSunlight/Llama_Dispatcher/actions/runs/51380719088), [AIW 46f2616](https://github.com/SomeSunlight/ai-workstation/actions/runs/51380363213) and [Windows qualification](https://github.com/SomeSunlight/ai-workstation/actions/runs/51380363212). The next step requires the operator report. No live Windows GPU or client acceptance has taken place.
 
 ## Review candidate #47
 
