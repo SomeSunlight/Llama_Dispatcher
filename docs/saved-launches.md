@@ -1,6 +1,20 @@
 # Inference from saved launches
 
-Use a test instance. Copy one [example](../examples/launches) to
+On an existing AIW host open **5 Inference → s → n**, enter a fresh
+name such as `daily` and accept the first ensemble to start with the
+original Strata configuration. Edit the new ensemble in your editor, save
+and close it. Select the new number to review and start. Re-select after
+manual edits. Restart alone uses the approved copy.
+
+The two editable files are `launches/daily.yaml` for the invocation and
+`ensembles/daily.yaml` for the model references and role settings.
+Keep the original ensemble and its dependencies intact for rollback.
+Copy a profile before changing it and point your new ensemble at that copy.
+For a llama.cpp ensemble AIW supplies the permitted aliases. Dispatcher
+keeps matching entries in the new copy and sets a private loopback router.
+Check the preview before activating.
+
+Alternatively copy one [example](../examples/launches) to
 `instances/Lab/launches/` and replace its references with existing names.
 Each YAML file is one invocation. Its filename without .yaml is the name.
 Keep local roots, environment values and secrets out of launches.
@@ -12,7 +26,7 @@ uv run src/dispatcher.py launch llama-long-context --instance Lab --bin-dir /opt
 
 Enter a number for the pending preview. Use **e 2** to edit the second
 file or **c 2** to copy it under a fresh name. Update its parent's reference.
-Use VISUAL or EDITOR to choose the editor. **n** creates the first launch,
+Use VISUAL or EDITOR to choose the editor. **n** creates a launch from an ensemble,
 **r** rescans, **a** lists saved parameters and offers installed help.
 Review the native arguments, sources, sampling policies and overrides.
 Standalone status is unknown outside the foreground process. Omit
@@ -80,7 +94,7 @@ supervisor. Use **Previous** in AIW to return to the last approved selection.
 
 Offline compiler fixtures cover all four llama.cpp forms and Terminal
 0.2.24. Installed binary behavior, real readiness, client policy and the
-Windows round trip require operator acceptance on a test instance.
+Windows round trip require operator acceptance during an agreed service interruption.
 
 The [Windows integration](https://github.com/SomeSunlight/ai-workstation/pull/99)
 freezes reviewed instance YAML separately from the live metrics directory.

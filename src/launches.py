@@ -9,6 +9,8 @@ import shlex
 import subprocess
 import sys
 
+import yaml
+
 import dispatcher_core as core
 from engine_environment import load_engine_environment
 from launch_plan import PlanError, compile_plan, encoded, intent, keys, name, publish, require, sha
@@ -193,7 +195,7 @@ def managed_router(view, args):
             "Use local presets and Dispatcher client authentication.")
     require(args.build and Path(view["argv"][0]) == args.build / "llama-server.exe"
             and Path(view["argv"][0]).is_file(),
-            "Use the reviewed llama.cpp build.")
+            "Set AIW_LLAMA_BIN to the numbered directory containing llama-server.exe.")
     for model in view["configured"]["models"].values():
         require(not {"hf-repo", "model-url", "hf-file"}.intersection(model), "Use local model files.")
         path = Path(model.get("model", ""))
@@ -276,6 +278,51 @@ def parameters(args):
                       "Download:", (plan.get("download") or {}).get("text"))
 
 
+def new_launch(root, args):
+    """Create editable sources without changing the ensemble used for rollback."""
+    ensembles = root / "ensembles"
+    choices = sorted(ensembles.glob("*.yaml"), key=lambda p: (p.stem != args.baseline, p.name))
+    new = input("New launch name (Enter cancels): ").strip()
+    if not new:
+        return
+    launch = root / "launches" / (name(new) + ".yaml")
+    if launch.exists():
+        print("Launch already exists. Select it to edit or choose another name.")
+        return
+    doc = {"mode": "serve"}
+    if choices:
+        for i, source in enumerate(choices, 1):
+            print(i, source.stem)
+        pick = input("Copy ensemble # (Enter for 1): ").strip() or "1"
+        require(pick.isdecimal() and 1 <= int(pick) <= len(choices), "Invalid selection.")
+        source = choices[int(pick)-1]
+        target = ensembles / launch.name
+        require(not target.exists(), "Choose a fresh name for the launch and ensemble.")
+        config = intent(root, f"ensembles/{name(source.stem)}.yaml", {})
+        content = source.read_bytes()
+        if args.aiw and "plan_version" not in config:
+            aliases = set(args.gateway_alias)
+            require(aliases, "Update AIW to supply the approved aliases.")
+            entries = [m for m in config["models"] if m.get("alias", m.get("profile")) in aliases]
+            require({m.get("alias", m.get("profile")) for m in entries} == aliases,
+                    "Choose an ensemble containing all approved aliases.")
+            config["models"] = entries
+            config.setdefault("engine", {}).update(host="127.0.0.1", port=args.router_port)
+            print("New copy uses the private router and only these aliases:", ", ".join(sorted(aliases)))
+            content = yaml.safe_dump(config, sort_keys=False, allow_unicode=True).encode()
+        with target.open("xb") as out:
+            out.write(content)
+        doc["ensemble"] = new
+        print("Edit the copy in", target)
+    else:
+        doc["profile"] = "replace-with-profile"
+    launch.parent.mkdir(exist_ok=True)
+    with launch.open("x", encoding="utf8") as out:
+        yaml.safe_dump(doc, out, sort_keys=False)
+    print("Saved", launch)
+    edit(target if choices else launch)
+
+
 def menu(root, args):
     directory = root / "launches"
     while True:
@@ -290,11 +337,11 @@ def menu(root, args):
         if pick == "a":
             parameters(args)
         if pick == "n":
-            new = name(input("New launch name: "))
-            directory.mkdir(exist_ok=True)
-            with (directory / (new + ".yaml")).open("x", encoding="utf8") as out:
-                out.write("mode: serve\nensemble: daily\n")
-            edit(directory / (new + ".yaml"))
+            try:
+                new_launch(root, args)
+            except (PlanError, FileExistsError) as exc:
+                print(exc)
+            continue
         if not pick.isdecimal() or not 0 < int(pick) <= len(rows):
             continue
         item = rows[int(pick)-1]
@@ -345,6 +392,8 @@ def command(runtime):
         parser.add_argument("--" + flag)
     for flag in ("preview", "aiw"):
         parser.add_argument("--" + flag, action="store_true")
+    parser.add_argument("--baseline")
+    parser.add_argument("--gateway-alias", action="append", default=[])
     parser.add_argument("--router-port", type=int, default=18041)
     parser.add_argument("--api-port", type=int)
     interactive = runtime.argv[0] == "inference"

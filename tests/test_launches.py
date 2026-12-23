@@ -9,7 +9,7 @@ import test_s00_compiler as legacy
 import test_s07_launch_plan as native
 import dispatcher
 import dispatcher_core as core
-from launches import discover, inspect_launch, PlanError, redact
+from launches import discover, inspect_launch, new_launch, PlanError, redact
 
 
 class Saved(unittest.TestCase):
@@ -29,6 +29,38 @@ class Saved(unittest.TestCase):
     def resolve(self, text, extra=()):
         (self.root / "launches/demo.yaml").write_text(text, encoding="utf8")
         return inspect_launch(self.root, "demo", self.args, extra)
+
+    def test_first_launch_copies_approved_ensemble(self):
+        f = self.fixture(native.LaunchPlanTests)
+        original = f.ensemble.read_bytes()
+        self.args.baseline = "strata-roles"
+        self.args.aiw = True
+        with patch("launches.edit") as editor, patch("builtins.input", side_effect=["daily", ""]):
+            new_launch(self.root, self.args)
+        copy = self.root / "ensembles/daily.yaml"
+        editor.assert_called_once_with(copy)
+        self.assertEqual(copy.read_bytes(), original)
+        self.assertEqual(f.ensemble.read_bytes(), original)
+        self.assertEqual(inspect_launch(self.root, "daily", self.args)[0]["source"], "daily")
+        with patch("builtins.input", return_value="daily"), patch("launches.edit") as editor:
+            new_launch(self.root, self.args)
+            editor.assert_not_called()
+
+    def test_copy_router_preserves_only_gateway_roles(self):
+        import yaml
+        f = self.fixture(legacy.CompilerCharacterization)
+        source = f.ensembles / "test.yaml"
+        router = yaml.safe_load(source.read_bytes())
+        router["models"].append({"alias": "local", "profile": "work"})
+        f.write(source, router)
+        args = SimpleNamespace(aiw=True, baseline="test", router_port=18041, gateway_alias=["base", "agent"])
+        with patch("launches.edit"), patch("builtins.input", side_effect=["daily", "1"]):
+            new_launch(self.root, args)
+        copied = yaml.safe_load((f.ensembles / "daily.yaml").read_bytes())
+        self.assertEqual(copied["models"], router["models"][:2])
+        self.assertEqual(copied["engine"]["host"], "127.0.0.1")
+        self.assertEqual(copied["engine"]["port"], 18041)
+        self.assertEqual(yaml.safe_load(source.read_bytes()), router)
 
     def test_parity(self):
         f = self.fixture(legacy.CompilerCharacterization)
