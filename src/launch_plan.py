@@ -472,6 +472,11 @@ def main(argv):
         if not instance.is_absolute():
             instance = ROOT / "instances" / name(args.instance)
 
+        parallel = None
+        if args.check:
+            reviewed = json_doc((args.check / "plan.json").read_bytes())
+            parallel = reviewed.get("launch_parallel")
+
         def compile_current():
             return compile_plan(
                 instance,
@@ -480,6 +485,7 @@ def main(argv):
                 args.data_root,
                 args.model_root,
                 args.legacy_ensemble,
+                parallel=parallel,
             )
 
         bundle = compile_current()

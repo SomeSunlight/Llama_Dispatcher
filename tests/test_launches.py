@@ -19,6 +19,8 @@ class Saved(unittest.TestCase):
         fixture.setUp()
         root = getattr(fixture, "instance", fixture.root)
         (root / "launches").mkdir()
+        if not (root / "instance.yaml").exists():
+            (root / "instance.yaml").write_text("machine_guid: " + native.GUID)
         self.root = root
         self.args = SimpleNamespace(aiw=False, approved=None, engine_root=getattr(fixture, "terminal", None),
                                     data_root=None, native_models=None)
@@ -87,3 +89,94 @@ class Saved(unittest.TestCase):
         f.profile.write_text("engine: strata\npreset: test")
         with self.assertRaisesRegex(PlanError, "setup JSON"):
             self.resolve(text)
+
+    def test_managed_handoff_replays_approved_sources(self):
+        import shutil
+        import subprocess
+        import sys
+        import yaml
+
+        f = self.fixture(legacy.CompilerCharacterization)
+        repo = f.root / "checkout"
+        shutil.copytree(legacy.ROOT / "src", repo / "src")
+        shutil.copytree(f.defaults, repo / "defaults")
+        root = repo / "instances/Lab"
+        for directory in ("profiles", "ensembles", "engines", "launches"):
+            shutil.copytree(f.root / directory, root / directory)
+        (root / "instance.yaml").write_text("machine_guid: " + native.GUID)
+        launch = root / "launches/daily.yaml"
+        launch.write_text("mode: serve\nensemble: test")
+        file = root / "ensembles/test.yaml"
+        ensemble = yaml.safe_load(file.read_bytes())
+        ensemble["engine"].update(host="127.0.0.1", port=18041, **{"server-bin": "llama-server.exe"})
+        f.write(file, ensemble)
+        (f.root / "llama-server.exe").touch()
+        (f.root / "tiny.gguf").touch()
+        command = [sys.executable, "src/dispatcher.py", "inference", "--aiw", "--instance", "Lab",
+                   "--bin-dir", str(f.root), "--model-root", str(f.root)]
+        selected = subprocess.run(command, cwd=repo, capture_output=True, text=True, input="1\ns\n")
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        view = json.loads(selected.stdout)
+        self.assertEqual(view["machine_guid"], native.GUID)
+        self.assertEqual(view["aliases"], ["base", "agent"])
+        self.assertEqual(view["port"], 18041)
+        self.assertFalse((root / "data").exists())
+        frozen = f.root / "frozen/Lab"
+        shutil.copytree(root, frozen)
+        launch.write_text("mode: serve\nprofile: work")
+        command[2:4] = ["launch", "daily", "--approved", view["digest"], "--intent-root", str(frozen)]
+        result = subprocess.run([*command, "--preview"], cwd=repo, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), view)
+        (frozen / "profiles/work.yaml").write_text("common: {model: changed}")
+        self.assertNotEqual(subprocess.run(command, cwd=repo, capture_output=True).returncode, 0)
+        self.assertFalse((root / "data").exists())
+
+    def test_terminal_preset_plan_is_explicit_and_filtered(self):
+        import io
+        from launches import parameters
+
+        replies = [
+            {"schema_version": 1, "ok": True, "presets": [{"name": "Example"}]},
+            {"schema_version": 1, "ok": True, "plan": {
+                "settings": {"context": 131072, "extra": native.SECRET}, "flags": native.SECRET}},
+        ]
+        with patch("builtins.input", side_effect=["y", "1"]), patch("subprocess.run"), \
+                patch("subprocess.check_output", side_effect=list(map(json.dumps, replies))) as query, \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            parameters(SimpleNamespace(build=None, engine_root=Path("Terminal")))
+            self.assertIn("--list-presets", query.call_args_list[0].args[0])
+            self.assertIn("--plan", query.call_args_list[1].args[0])
+            self.assertIn("131072", output.getvalue())
+            self.assertNotIn(native.SECRET, output.getvalue())
+
+    def test_reviewed_parallel_recompiles(self):
+        from aiw_handoff import checked_snapshot
+        f = self.fixture(native.LaunchPlanTests)
+        bundle = f.compile(parallel=2)
+        snapshot = f.root / "reviewed"
+        native.publish(snapshot, bundle)
+        self.assertEqual(f.cli("--check", snapshot)[0], 0)
+        self.assertEqual(checked_snapshot(f.instance, snapshot, bundle["plan.json"]["plan_digest"]), bundle)
+
+
+class ManagedGateway(unittest.IsolatedAsyncioTestCase):
+    async def test_no_control_or_foreign_forwarding(self):
+        import httpx
+        from test_s02_client_policy import security
+
+        current = SimpleNamespace(managed=True, is_running=True, strata_attach=None,
+                                  _active_model_aliases=["agent"], _proxy_target_port=18041,
+                                  current_process=SimpleNamespace(pid=42, returncode=None))
+        with patch.object(core, "orchestrator", current), patch.object(core, "CLIENT_SECURITY", security()), \
+                patch("aiw_handoff.listener_process", return_value=SimpleNamespace(pid=43)):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=core.app),
+                                         base_url="http://127.0.0.1") as client:
+                self.assertEqual((await client.post("/switch")).status_code, 401)
+                client.headers["authorization"] = "Bearer goose-test-token"
+                self.assertEqual((await client.post("/switch")).status_code, 409)
+                self.assertEqual((await client.get("/health")).status_code, 503)
+                self.assertEqual((await client.post("/v1/load")).status_code, 404)
+                for alias, status in (("unknown", 400), ("agent", 503)):
+                    response = await client.post("/v1/chat/completions", json={"model": alias})
+                    self.assertEqual(response.status_code, status)

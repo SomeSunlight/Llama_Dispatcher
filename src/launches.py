@@ -21,7 +21,7 @@ POSITIVE = {
     "router": {"models-max", "threads-http", "timeout"},
     "strata": {"parallel"},
 }
-SECRET = re.compile("key|secret|password|credential|^token$|hf-token|authorization|environment|header", re.I)
+SECRET = re.compile("key|secret|password|credential|(?:^|-)token$|hf-token|authorization|environment|header", re.I)
 
 
 def redact(value):
@@ -36,6 +36,8 @@ def redact(value):
             result.append("[redacted]" if hide or flag else redact(item))
             hide = bool(flag and "=" not in item)
         return result
+    if isinstance(value, str) and "://" in value and ("@" in value or "?" in value):
+        return "[redacted URL]"
     return value
 
 
@@ -61,9 +63,11 @@ def options(raw, kind):
 
 def resolve(root, launch, args, extra=()):
     sources = {}
+
     def read(relative):
         return intent(root, relative, sources)
 
+    identity = read("instance.yaml")
     doc = read(f"launches/{name(launch)}.yaml")
     keys(doc, ("mode",), ("description", "profile", "ensemble", "dataset", "options"))
     mode = doc["mode"]
@@ -117,11 +121,18 @@ def resolve(root, launch, args, extra=()):
         view.update(aliases=plan["aliases"], configured=service["declared"],
                     model=service["readiness"]["model"], argv=service["argv"],
                     digest=plan["plan_digest"], sources=list(plan["sources"]), service=engine)
+        view["machine_guid"] = plan["machine_guid"]
+        view["native_config"] = profiles[0]["native_config"]
+        view["requirements"] = requirements
+        view["changes"] = {k: {"origin": "launch", "requested": v,
+                               "action": "server" if k == "parallel" else "setup"} for k, v in values.items()}
         return view, bundle
 
     require(not any("native_config" in p for p in profiles), "Use a Strata Serve plan ensemble.")
     for layer in [config, *profiles]:
         defaults = layer.get("defaults", {})
+        if not defaults and (layer.get("extends") or layer.get("default_profile")):
+            defaults = {"model": layer.get("extends") or layer["default_profile"]}
         if "model" in defaults:
             intent(core.DEFAULTS_DIR, name(defaults["model"]) + ".yaml", sources, "defaults")
         if "engine" in defaults:
@@ -133,7 +144,8 @@ def resolve(root, launch, args, extra=()):
             require(declaration.get("backend") != "strata", "Strata needs a plan_version ensemble.")
     load_engine_environment(engine, root / "engines", core.DEFAULTS_DIR / "engine-templates")
     # The CLI owns one instance per process. Avoid the DB-opening runtime constructor.
-    core.PROFILES_DIR, core.ENSEMBLES_DIR, core.DATA_DIR = (root / d for d in ("profiles", "ensembles", "data"))
+    core.PROFILES_DIR, core.ENSEMBLES_DIR = root / "profiles", root / "ensembles"
+    core.DATA_DIR = getattr(args, "instance_dir", root) / "data"
     compiler = object.__new__(core.LlamaOrchestrator)
     argv = [mode, "--instance", root.name, "--" + field, target]
     for key, value in values.items():
@@ -154,7 +166,8 @@ def resolve(root, launch, args, extra=()):
             argv.extend(["--dataset", str(dataset)])
             values["f"] = str(dataset)
         binary, params, flags = compiler.compile_task_profile(target, mode, values)
-    view.update(argv=[binary, *flags], configured=params, sources=list(sources),
+    view.update(argv=[binary, *flags], configured=params,
+                machine_guid=identity.get("machine_guid"),
                 digest=sha(encoded([sources, binary, flags, params])))
     if saved or overrides:
         if kind == "router":
@@ -166,7 +179,9 @@ def resolve(root, launch, args, extra=()):
         view["changes"] = {k: {"before": baseline.get(k), "after": v,
                                "origin": "CLI" if k in overrides else "launch"}
                            for k, v in values.items() if k != "f"}
-    return redact(view), argv
+    public = redact(view)
+    public["sources"] = sources
+    return public, argv
 
 
 def managed_router(view, args):
@@ -176,20 +191,29 @@ def managed_router(view, args):
             "Set the router host to 127.0.0.1 and port to the private AIW router port.")
     require(not any(k in engine for k in ("api-key", "models-dir", "preset-path")),
             "Use local presets and Dispatcher client authentication.")
-    require(args.build and Path(view["argv"][0]) == args.build / "llama-server.exe",
+    require(args.build and Path(view["argv"][0]) == args.build / "llama-server.exe"
+            and Path(view["argv"][0]).is_file(),
             "Use the reviewed llama.cpp build.")
     for model in view["configured"]["models"].values():
+        require(not {"hf-repo", "model-url", "hf-file"}.intersection(model), "Use local model files.")
         path = Path(model.get("model", ""))
         require(args.models and path.is_file() and path.resolve().is_relative_to(args.models.resolve()),
                 "Managed models must exist under the local model root.")
     view["port"] = args.router_port
-    view["model"] = list(view["configured"]["models"])
+    view["model"] = {alias: Path(params["model"]).name for alias, params in view["configured"]["models"].items()}
 
 
 def inspect_launch(root, launch, args, extra=()):
     try:
         view, payload = resolve(root, launch, args, extra)
         if args.aiw or args.approved:
+            if view["mode"] != "serve":
+                executable = Path(view["argv"][0])
+                require(args.build and executable.parent == args.build and executable.is_file(),
+                        "Choose a numbered build containing the task binary.")
+                model = Path(view["configured"].get("model", ""))
+                require(args.models and model.is_file() and model.resolve().is_relative_to(args.models.resolve()),
+                        "Run once requires a local model under the configured root.")
             require(view["mode"] == "serve" or not args.approved, "Only Serve can be supervised.")
             if view["mode"] == "serve" and view["backend"] == "llama.cpp":
                 managed_router(view, args)
@@ -214,11 +238,13 @@ def discover(root, args):
 
 def edit(path):
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("notepad" if os.name == "nt" else "vi")
-    subprocess.run([*shlex.split(editor, posix=os.name != "nt"), str(path)], check=True)
+    command = [editor] if Path(editor).is_file() else shlex.split(editor, posix=os.name != "nt")
+    subprocess.run([*command, str(path)], check=True, stdout=sys.stderr)
 
 
 def parameters(args):
-    print("Saved numeric options:", POSITIVE)
+    for mode, flags in POSITIVE.items():
+        print(mode, "positive integers:", ", ".join(sorted(flags)))
     print('Serve/Eval flash-attn: "on", "off", "auto". Strata setup: context, vision, mtp.')
     print("Examples: examples/launches. Use legacy CLI for other installed flags.")
     if args.build:
@@ -231,16 +257,21 @@ def parameters(args):
         print("Run config JSON comes from setup. Operator profiles layer server settings on JSON.")
         if input("Show native launch help and list presets? [y/N] ") == "y":
             subprocess.run([str(exe), "launch", "--help"], stdout=sys.stderr, timeout=30)
+
             def query(*flags):
-                return json.loads(subprocess.check_output(
+                result = json.loads(subprocess.check_output(
                     [str(exe), "launch", *flags, "--output", "json"], stderr=subprocess.DEVNULL, timeout=60))
+                require(result.get("schema_version") == 1 and result.get("ok") is True,
+                        "Unsupported native preset response. Reference a setup run config.")
+                return result
+
             presets = query("--list-presets")["presets"]
             for index, item in enumerate(presets, 1):
                 print(index, item["name"])
             pick = input("Preset number for native plan (may query feed), Enter cancels: ")
             if pick.isdecimal() and 0 < int(pick) <= len(presets):
                 plan = query("--preset", presets[int(pick)-1]["name"], "--plan")["plan"]
-                print({k: plan.get(k) for k in ("context", "vision", "parallel", "drafting")})
+                print({k: plan["settings"].get(k) for k in ("context", "vision", "parallel", "mtp")})
                 print("Model:", (plan.get("model") or {}).get("title"),
                       "Download:", (plan.get("download") or {}).get("text"))
 
@@ -253,7 +284,7 @@ def menu(root, args):
         for i, item in enumerate(rows, 1):
             print(i, "*" if item["name"] == args.active else " ", item["backend"],
                   item["name"], item["description"], item.get("preparation") or "")
-        pick = input("Select configuration # / New / Available parameters / Refresh / Enter back: ").lower()
+        pick = input("Select configuration # / New [n] / Available parameters [a] / Refresh [r] / Enter back: ").lower()
         if not pick:
             return None
         if pick == "a":
@@ -267,8 +298,9 @@ def menu(root, args):
         if not pick.isdecimal() or not 0 < int(pick) <= len(rows):
             continue
         item = rows[int(pick)-1]
-        path = directory / (name(item["name"]) + ".yaml")
-        print("Pending preview (configured):", json.dumps(item, indent=2, ensure_ascii=False))
+        path = directory / (item["name"] + ".yaml")
+        visible = {key: value for key, value in item.items() if key not in ("digest", "sources", "machine_guid")}
+        print("Pending preview (configured):", json.dumps(visible, indent=2, ensure_ascii=False))
         files = [path] + [root / p.removeprefix("instance/") for p in item.get("sources", [])
                           if p.startswith(("instance/ensembles/", "instance/profiles/", "instance/engines/"))]
         for i, file in enumerate(files, 1):
@@ -281,7 +313,10 @@ def menu(root, args):
                 action = "Start"
             else:
                 print("Use AIW for supervised Strata.")
-        choice = input(f"Edit # / Copy # / {action} / Enter back: ").lower().split()
+        prompt = "Edit [e #] / Copy [c #] / "
+        if action:
+            prompt += f"{action} [{action[0].lower()}] / "
+        choice = input(prompt + "Enter back: ").lower().split()
         if choice and choice[0] in ("e", "c"):
             index = int(choice[1]) if len(choice) == 2 else 1
             require(1 <= index <= len(files), "Invalid reference.")
@@ -298,13 +333,13 @@ def menu(root, args):
 
 def command(runtime):
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    for flag in ("--instance", "--approved", "--expected", "--engine-root", "--data-root",
+    for flag in ("--instance", "--intent-root", "--approved", "--expected", "--engine-root", "--data-root",
                  "--native-models", "--api-port", "--router-port", "--snapshot"):
         require_count = sum(arg.split("=", 1)[0] == flag for arg in runtime.argv)
         if require_count > 1:
             parser.error(f"Duplicate {flag}")
     parser.add_argument("--instance", required=True)
-    for flag in ("engine-root", "data-root", "native-models", "snapshot"):
+    for flag in ("engine-root", "data-root", "native-models", "snapshot", "intent-root"):
         parser.add_argument("--" + flag, type=Path)
     for flag in ("approved", "expected", "active", "default"):
         parser.add_argument("--" + flag)
@@ -321,6 +356,13 @@ def command(runtime):
     try:
         root = core.PROJECT_ROOT / "instances" / name(args.instance)
         require((root / "instance.yaml").is_file(), "Choose an existing instance.")
+        args.instance_dir = root
+        if args.intent_root:
+            require(args.approved and not interactive and args.intent_root.name == root.name,
+                    "A frozen instance requires an approved invocation.")
+            require((root / "instance.yaml").read_bytes() == (args.intent_root / "instance.yaml").read_bytes(),
+                    "Instance identity changed.")
+            root = args.intent_root
         require(not interactive or not extra, "Use launch for CLI overrides.")
         with redirect_stdout(sys.stderr):
             chosen = menu(root, args) if interactive else None
@@ -328,19 +370,21 @@ def command(runtime):
                 return None, False
             view, payload = inspect_launch(root, chosen["name"] if chosen else args.launch, args, extra)
             require(not chosen or view == chosen, "Selection changed. Preview again.")
+        for digest in (args.approved, args.expected):
+            require(digest is None or digest == view["digest"], "Reviewed launch changed.")
         if args.preview or args.aiw:
             print(json.dumps(view, ensure_ascii=True, indent=2))
             return None, False
         require(not view["preparation"], view["preparation"])
-        for digest in (args.approved, args.expected):
-            require(digest is None or digest == view["digest"], "Reviewed launch changed.")
         if view["backend"] == "strata":
             require(args.snapshot and args.approved, "Start Strata from AIW. Use --preview for local review.")
+            require(payload == inspect_launch(root, args.launch, args, extra)[1], "Inputs changed during review.")
             publish(args.snapshot, payload)
             return None, False
         require(not args.snapshot, "Snapshots require Strata.")
-        if args.api_port:
+        if args.api_port is not None:
+            require(view["mode"] == "serve" and 0 < args.api_port < 65536, "Expected a valid Serve API port.")
             payload.extend(["--api-port", str(args.api_port)])
-        return payload, bool(args.approved)
+        return payload, root if args.approved else None
     except (PlanError, OSError, ValueError, subprocess.SubprocessError) as exc:
         raise SystemExit(str(exc) if isinstance(exc, PlanError) else "Action failed: " + type(exc).__name__) from None

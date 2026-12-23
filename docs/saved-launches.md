@@ -81,3 +81,9 @@ supervisor. Use **Previous** in AIW to return to the last approved selection.
 Offline compiler fixtures cover all four llama.cpp forms and Terminal
 0.2.24. Installed binary behavior, real readiness, client policy and the
 Windows round trip require operator acceptance on a test instance.
+
+The [Windows integration](https://github.com/SomeSunlight/ai-workstation/pull/99)
+freezes reviewed instance YAML separately from the live metrics directory.
+The launch digest is verified before startup. Managed llama.cpp checks the
+listening child on health and inference requests, restricts access to the
+configured aliases and leaves lifecycle operations to AIW.

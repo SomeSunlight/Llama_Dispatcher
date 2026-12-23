@@ -57,6 +57,21 @@ def install_quiet_health_logging() -> None:
         access.addFilter(_HEALTH_ACCESS_FILTER)
 
 
+def managed_listener_matches(current):
+    """The private router must still be the child started for this launch."""
+    from aiw_handoff import listener_process
+    import psutil
+
+    child = current.current_process
+    if not child or child.returncode is not None or not current._proxy_target_port:
+        return False
+    try:
+        listener = listener_process(f"http://127.0.0.1:{current._proxy_target_port}")
+        return listener.pid == child.pid and child.returncode is None
+    except (psutil.Error, OSError, ValueError):
+        return False
+
+
 @app.get("/health", include_in_schema=False)
 async def dispatcher_health() -> Response:
     """Lightweight local readiness without S02 auth or model-list discovery.
@@ -66,6 +81,8 @@ async def dispatcher_health() -> Response:
     """
     current = orchestrator
     if current is None or not current.is_running or not current._active_model_aliases:
+        return Response(status_code=503)
+    if getattr(current, "managed", False) and not await asyncio.to_thread(managed_listener_matches, current):
         return Response(status_code=503)
     return Response(status_code=200)
 
@@ -77,8 +94,6 @@ CLIENT_SECURITY = ClientSecurity()
 @app.middleware("http")
 async def authenticate_clients(request: Request, call_next):
     path = request.url.path
-    if path in ("/switch", "/stop") and getattr(orchestrator, "managed", False):
-        return JSONResponse({"error": "Use AIW to manage inference."}, status_code=409)
     protected = (
         path == "/v1" or path.startswith("/v1/")
         or path == "/debug" or path.startswith("/debug/")
@@ -96,6 +111,8 @@ async def authenticate_clients(request: Request, call_next):
     else:
         request.state.client_id = None
         request.state.policy_mode = "enforce"  # exact S00 default
+    if path in ("/switch", "/stop") and getattr(orchestrator, "managed", False):
+        return JSONResponse({"error": "Use AIW to manage inference."}, status_code=409)
     return await call_next(request)
 
 # S01 selects only the existing llama.cpp adapter. No Strata/attach runtime yet.
@@ -1623,6 +1640,8 @@ async def proxy_to_llama(path: str, request: Request):
             return JSONResponse({"error": "Unsupported managed endpoint."}, status_code=404)
         if not isinstance(req_data, dict) or req_data.get("model") not in orchestrator._active_model_aliases:
             return JSONResponse({"error": "Select a configured alias."}, status_code=400)
+        if not await asyncio.to_thread(managed_listener_matches, orchestrator):
+            return JSONResponse({"error": "Managed router unavailable."}, status_code=503)
 
     # Preserve the untouched client-side control parameters before any mutation.
     client_params = _request_params_snapshot(req_data)
@@ -2010,7 +2029,7 @@ def parse_cli_overrides(unknown_args: list) -> dict:
     return overrides
 
 
-def main(*, verified_backend=None, managed=False):
+def main(*, verified_backend=None, managed: Path | None = None):
     global orchestrator, DATA_DIR, PROFILES_DIR, ENSEMBLES_DIR, CLIENT_SECURITY
 
     parser = argparse.ArgumentParser(description="Llama Orchestrator (Compiler & Dispatcher)",
@@ -2049,7 +2068,7 @@ def main(*, verified_backend=None, managed=False):
 
     args, unknown = parser.parse_known_args()
     # Reject native intent before creating an instance, database or listener.
-    config_root = PROJECT_ROOT / "instances" / args.instance if args.instance else PROJECT_ROOT
+    config_root = managed or (PROJECT_ROOT / "instances" / args.instance if args.instance else PROJECT_ROOT)
     for directory, selected, marker in (("ensembles", args.ensemble, "plan_version"),
                                          ("profiles", args.profile, "native_config")):
         if selected:
@@ -2078,8 +2097,8 @@ def main(*, verified_backend=None, managed=False):
     if args.instance:
         machine_id, instance_dir = _resolve_instance(args.instance)
         DATA_DIR      = instance_dir / "data"
-        PROFILES_DIR  = instance_dir / "profiles"
-        ENSEMBLES_DIR = instance_dir / "ensembles"
+        PROFILES_DIR  = config_root / "profiles"
+        ENSEMBLES_DIR = config_root / "ensembles"
         for d in (DATA_DIR, PROFILES_DIR, ENSEMBLES_DIR):
             d.mkdir(parents=True, exist_ok=True)
     else:
@@ -2089,7 +2108,7 @@ def main(*, verified_backend=None, managed=False):
 
     # Create orchestrator only now so that the paths are set
     orchestrator = LlamaOrchestrator(machine_id=machine_id)
-    orchestrator.managed = managed
+    orchestrator.managed = bool(managed)
 
     # api_port: CLI argument takes precedence; fallback to dispatcher.port in ensemble YAML; then 8001.
     api_port: int = args.api_port or 8001
