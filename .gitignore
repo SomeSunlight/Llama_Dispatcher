@@ -51,3 +51,5 @@ contextcanon-onboarding/
 **/.context/parent-reviews/
 **/.context/migration-trash/
 # <<< ContextCanon candidate scratch (managed)
+
+/runtime.local.yaml

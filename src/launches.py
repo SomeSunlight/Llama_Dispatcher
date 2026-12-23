@@ -63,6 +63,37 @@ def options(raw, kind):
     return result
 
 
+def project_router(config, aliases, port):
+    selected = [m for m in config["models"] if m.get("alias", m.get("profile")) in aliases]
+    require({m.get("alias", m.get("profile")) for m in selected} == set(aliases),
+            "Choose an ensemble containing all approved aliases.")
+    return {**config, "models": selected,
+            "engine": {**config.get("engine", {}), "host": "127.0.0.1", "port": port}}
+
+
+def runtime_paths(runtime, doc):
+    build, models = runtime.bin_dir, runtime.model_root
+    filename = "runtime.local.yaml"
+    if not (core.PROJECT_ROOT / filename).exists() or (build and models):
+        require(build or "build" not in doc, "Define the named build in runtime.local.yaml.")
+        return build, models
+    catalog = intent(core.PROJECT_ROOT, filename, {})
+    keys(catalog, ("llama_cpp",), ())
+    local = catalog["llama_cpp"]
+    keys(local, ("model_root", "default_build", "builds"), ())
+    builds = local["builds"]
+    require(isinstance(builds, dict), "Expected a builds mapping in runtime.local.yaml.")
+    if not build:
+        key = name(doc.get("build", local["default_build"]))
+        require(key in builds, "Unknown build in runtime.local.yaml: " + key)
+        build = builds[key]
+    models = models or local["model_root"]
+    for path in (build, models):
+        require(isinstance(path, str) and Path(path).is_absolute() and Path(path).is_dir(),
+                "Check absolute build and model directories in runtime.local.yaml.")
+    return build, models
+
+
 def resolve(root, launch, args, extra=()):
     sources = {}
 
@@ -71,7 +102,7 @@ def resolve(root, launch, args, extra=()):
 
     identity = read("instance.yaml")
     doc = read(f"launches/{name(launch)}.yaml")
-    keys(doc, ("mode",), ("description", "profile", "ensemble", "dataset", "options"))
+    keys(doc, ("mode",), ("description", "profile", "ensemble", "dataset", "options", "build"))
     mode = doc["mode"]
     require(mode in ("serve", "bench", "eval"), "Expected serve, bench or eval.")
     require(("ensemble" in doc) != ("profile" in doc), "Choose exactly one ensemble or profile.")
@@ -80,6 +111,19 @@ def resolve(root, launch, args, extra=()):
     require(("dataset" in doc) == (mode == "eval"), "Specify dataset only and always for Eval.")
     target = name(doc[field])
     config = read(f"{field}s/{target}.yaml")
+    if "build" in doc:
+        name(doc["build"])
+        require("plan_version" not in config, "Build selection applies only to llama.cpp.")
+    if hasattr(args, "settings"):
+        settings = args.settings
+        settings.project = None
+        if "plan_version" not in config:
+            settings.bin_dir, settings.model_root = runtime_paths(args.runtime, doc)
+            args.build = Path(settings.bin_dir) if settings.bin_dir else None
+            args.models = Path(settings.model_root) if settings.model_root else None
+            if field == "ensemble" and args.gateway_alias and (args.aiw or args.approved):
+                settings.project = lambda data: project_router(data, args.gateway_alias, args.router_port)
+                config = settings.project(config)
     engine = config.get("defaults", {}).get("engine")
     entries = config["models"] if field == "ensemble" else [{"profile": target}]
     profiles = [read(f"profiles/{name(m['profile'])}.yaml") for m in entries if "profile" in m]
@@ -181,6 +225,8 @@ def resolve(root, launch, args, extra=()):
         view["changes"] = {k: {"before": baseline.get(k), "after": v,
                                "origin": "CLI" if k in overrides else "launch"}
                            for k, v in values.items() if k != "f"}
+    if getattr(args, "build", None) and getattr(args, "models", None):
+        view.update(bin_dir=str(args.build), model_root=str(args.models))
     public = redact(view)
     public["sources"] = sources
     return public, argv
@@ -195,7 +241,7 @@ def managed_router(view, args):
             "Use local presets and Dispatcher client authentication.")
     require(args.build and Path(view["argv"][0]) == args.build / "llama-server.exe"
             and Path(view["argv"][0]).is_file(),
-            "Set AIW_LLAMA_BIN to the numbered directory containing llama-server.exe.")
+            "Choose a runtime.local.yaml build directory containing llama-server.exe.")
     for model in view["configured"]["models"].values():
         require(not {"hf-repo", "model-url", "hf-file"}.intersection(model), "Use local model files.")
         path = Path(model.get("model", ""))
@@ -279,15 +325,15 @@ def parameters(args):
 
 
 def new_launch(root, args):
-    """Create editable sources without changing the ensemble used for rollback."""
+    """Reference an existing ensemble without modifying its sources."""
     ensembles = root / "ensembles"
     choices = sorted(ensembles.glob("*.yaml"), key=lambda p: (p.stem != args.baseline, p.name))
     print("\n=== Create a start configuration ===")
-    if choices:
-        print("You will edit a copy of an ensemble (models and their settings).")
-        print("The original stays unchanged. Profiles and engines are shared.")
-    print("Saving a copy does not start or stop any service.")
-    new = input("Name your copy, e.g. daily (Enter cancels): ").strip()
+    if not args.aiw:
+        choices.extend(sorted((root / "profiles").glob("*.yaml")))
+    print("Choose an existing ensemble." if args.aiw else "Choose an existing ensemble or profile.")
+    print("The ensemble, profiles and engine stay shared. No service starts.")
+    new = input("Launch name, e.g. daily (Enter cancels): ").strip()
     if not new:
         return
     launch = root / "launches" / (name(new) + ".yaml")
@@ -296,8 +342,11 @@ def new_launch(root, args):
         return
     doc = {"mode": "serve"}
     if choices:
-        print("Which ensemble should the copy use?")
+        print("What should this launch start?")
         for i, source in enumerate(choices, 1):
+            if source.parent != ensembles:
+                print(f"  {i}  {source.stem}  |  Profile")
+                continue
             try:
                 template = intent(root, f"ensembles/{name(source.stem)}.yaml", {})
                 backend = "Strata" if "plan_version" in template else "llama.cpp"
@@ -310,33 +359,17 @@ def new_launch(root, args):
         pick = input("Choose a number (Enter for 1): ").strip() or "1"
         require(pick.isdecimal() and 1 <= int(pick) <= len(choices), "Invalid selection.")
         source = choices[int(pick)-1]
-        target = ensembles / launch.name
-        require(not target.exists(), "Choose a fresh name for the launch and ensemble.")
-        config = intent(root, f"ensembles/{name(source.stem)}.yaml", {})
-        content = source.read_bytes()
-        if args.aiw and "plan_version" not in config:
-            aliases = set(args.gateway_alias)
-            require(aliases, "Update AIW to supply the approved aliases.")
-            entries = [m for m in config["models"] if m.get("alias", m.get("profile")) in aliases]
-            require({m.get("alias", m.get("profile")) for m in entries} == aliases,
-                    "Choose an ensemble containing all approved aliases.")
-            config["models"] = entries
-            config.setdefault("engine", {}).update(host="127.0.0.1", port=args.router_port)
-            print("New copy uses the private router and only these aliases:", ", ".join(sorted(aliases)))
-            content = yaml.safe_dump(config, sort_keys=False, allow_unicode=True).encode()
-        with target.open("xb") as out:
-            out.write(content)
-        doc["ensemble"] = new
-
+        doc["ensemble" if source.parent == ensembles else "profile"] = name(source.stem)
     else:
-        doc["profile"] = "replace-with-profile"
+        print("No compatible sources found. Add an ensemble first.")
+        return
     launch.parent.mkdir(exist_ok=True)
     with launch.open("x", encoding="utf8") as out:
         yaml.safe_dump(doc, out, sort_keys=False)
     print("Saved start configuration:", launch.relative_to(root))
-    print("Opening", (target if choices else launch).relative_to(root), "in your editor.")
+    print("Opening", launch.relative_to(root), "in your editor.")
     print("Close the editor to preview.", flush=True)
-    edit(target if choices else launch)
+    edit(launch)
     return new
 
 
@@ -346,6 +379,9 @@ def preview(item):
         print("Cannot start:", item["description"])
         return
     print("Configured:", item["backend"], "|", item["mode"], "|", item["source"])
+    if item.get("bin_dir"):
+        print("Build:", item["bin_dir"])
+        print("Models:", item["model_root"])
     if item.get("model"):
         models = item["model"]
         print("Model:", ", ".join(models.values()) if isinstance(models, dict) else models)
@@ -456,7 +492,7 @@ def menu(root, args):
             return item
 
 
-def command(runtime):
+def command(runtime, settings):
     parser = argparse.ArgumentParser(allow_abbrev=False)
     for flag in ("--instance", "--intent-root", "--approved", "--expected", "--engine-root", "--data-root",
                  "--native-models", "--api-port", "--router-port", "--snapshot"):
@@ -479,6 +515,7 @@ def command(runtime):
     if not interactive:
         parser.add_argument("launch")
     args, extra = parser.parse_known_args(runtime.argv[1:])
+    args.runtime, args.settings = runtime, settings
     args.build = Path(runtime.bin_dir) if runtime.bin_dir else None
     args.models = Path(runtime.model_root) if runtime.model_root else None
     try:

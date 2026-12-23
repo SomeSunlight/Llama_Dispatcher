@@ -30,18 +30,18 @@ class Saved(unittest.TestCase):
         (self.root / "launches/demo.yaml").write_text(text, encoding="utf8")
         return inspect_launch(self.root, "demo", self.args, extra)
 
-    def test_first_launch_copies_approved_ensemble(self):
+    def test_first_launch_references_approved_ensemble(self):
         f = self.fixture(native.LaunchPlanTests)
         original = f.ensemble.read_bytes()
         self.args.baseline = "strata-roles"
         self.args.aiw = True
         with patch("launches.edit") as editor, patch("builtins.input", side_effect=["daily", ""]):
             new_launch(self.root, self.args)
-        copy = self.root / "ensembles/daily.yaml"
+        copy = self.root / "launches/daily.yaml"
         editor.assert_called_once_with(copy)
-        self.assertEqual(copy.read_bytes(), original)
+        self.assertFalse((self.root / "ensembles/daily.yaml").exists())
         self.assertEqual(f.ensemble.read_bytes(), original)
-        self.assertEqual(inspect_launch(self.root, "daily", self.args)[0]["source"], "daily")
+        self.assertEqual(inspect_launch(self.root, "daily", self.args)[0]["source"], "strata-roles")
         with patch("builtins.input", return_value="daily"), patch("launches.edit") as editor:
             new_launch(self.root, self.args)
             editor.assert_not_called()
@@ -68,7 +68,7 @@ class Saved(unittest.TestCase):
         self.assertIn('"argv"', output.getvalue())
         self.assertNotIn(native.SECRET, output.getvalue())
 
-    def test_copy_router_preserves_only_gateway_roles(self):
+    def test_project_router_preserves_only_gateway_roles(self):
         import yaml
         f = self.fixture(legacy.CompilerCharacterization)
         source = f.ensembles / "test.yaml"
@@ -78,11 +78,27 @@ class Saved(unittest.TestCase):
         args = SimpleNamespace(aiw=True, baseline="test", router_port=18041, gateway_alias=["base", "agent"])
         with patch("launches.edit"), patch("builtins.input", side_effect=["daily", "1"]):
             new_launch(self.root, args)
-        copied = yaml.safe_load((f.ensembles / "daily.yaml").read_bytes())
+        from launches import project_router
+        self.assertFalse((f.ensembles / "daily.yaml").exists())
+        copied = project_router(router, args.gateway_alias, args.router_port)
         self.assertEqual(copied["models"], router["models"][:2])
         self.assertEqual(copied["engine"]["host"], "127.0.0.1")
         self.assertEqual(copied["engine"]["port"], 18041)
         self.assertEqual(yaml.safe_load(source.read_bytes()), router)
+
+    def test_catalog(self):
+        import dispatcher_core as core
+        from launches import runtime_paths
+        self.fixture(legacy.CompilerCharacterization)
+        runtime = SimpleNamespace(bin_dir=None, model_root=None)
+        with patch.object(core, "PROJECT_ROOT", self.root):
+            (self.root / "runtime.local.yaml").write_text(
+                f"llama_cpp:\n  model_root: '{self.root}'\n  default_build: stable\n"
+                f"  builds: {{stable: '{self.root}', test: '{self.root / 'profiles'}'}}")
+            self.assertEqual(runtime_paths(runtime, {"build": "test"})[0], str(self.root / "profiles"))
+            self.assertEqual(runtime_paths(runtime, {})[0], str(self.root))
+            with self.assertRaises(PlanError):
+                runtime_paths(runtime, {"build": "missing"})
 
     def test_parity(self):
         f = self.fixture(legacy.CompilerCharacterization)
@@ -162,12 +178,16 @@ class Saved(unittest.TestCase):
         launch.write_text("mode: serve\nensemble: test")
         file = root / "ensembles/test.yaml"
         ensemble = yaml.safe_load(file.read_bytes())
-        ensemble["engine"].update(host="127.0.0.1", port=18041, **{"server-bin": "llama-server.exe"})
+        ensemble["models"].append({"profile": "unused", "alias": "other"})
+        ensemble["engine"].update(host="0.0.0.0", port=8081, **{"server-bin": "llama-server.exe"})
         f.write(file, ensemble)
         (f.root / "llama-server.exe").touch()
         (f.root / "tiny.gguf").touch()
         command = [sys.executable, "src/dispatcher.py", "inference", "--aiw", "--instance", "Lab",
-                   "--bin-dir", str(f.root), "--model-root", str(f.root)]
+                   "--gateway-alias", "agent", "--gateway-alias", "base"]
+        catalog = repo / "runtime.local.yaml"
+        catalog.write_text(yaml.safe_dump({"llama_cpp": {"default_build": "stable",
+                           "builds": {"stable": str(f.root)}, "model_root": str(f.root)}}))
         selected = subprocess.run(command, cwd=repo, capture_output=True, text=True, input="1\ns\n")
         self.assertEqual(selected.returncode, 0, selected.stderr)
         view = json.loads(selected.stdout)
@@ -179,6 +199,8 @@ class Saved(unittest.TestCase):
         shutil.copytree(root, frozen)
         launch.write_text("mode: serve\nprofile: work")
         command[2:4] = ["launch", "daily", "--approved", view["digest"], "--intent-root", str(frozen)]
+        catalog.write_text("invalid")
+        command.extend(["--bin-dir", view["bin_dir"], "--model-root", view["model_root"]])
         result = subprocess.run([*command, "--preview"], cwd=repo, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), view)

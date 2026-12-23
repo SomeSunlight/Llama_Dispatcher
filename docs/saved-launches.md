@@ -1,18 +1,34 @@
 # Inference from saved launches
 
-On an existing AIW host open **5 Inference → 1**, enter a fresh
-name such as `daily` and accept the first ensemble to start with the
-original Strata configuration. Edit the new ensemble in your editor, save
-and close it. Review the automatic preview and press **s** to start. Use **t** for technical
-details. Choose **2** in Inference to re-select after manual edits. Restart alone uses the approved copy.
+## One-time machine setup
 
-The two editable files are `launches/daily.yaml` for the invocation and
-`ensembles/daily.yaml` for the model references and role settings.
-Keep the original ensemble and its dependencies intact for rollback.
-Copy a profile before changing it and point your new ensemble at that copy.
-For a llama.cpp ensemble AIW supplies the permitted aliases. Dispatcher
-keeps matching entries in the new copy and sets a private loopback router.
-Check the preview before activating.
+Copy `runtime.example.yaml` to `runtime.local.yaml` beside the Dispatcher README.
+Set `llama_cpp.model_root` and the absolute directory for each entry under
+`llama_cpp.builds`. Check that the example stable directory actually contains
+the installed binaries. Choose a key with `default_build`. This file stays
+outside Git and outside all instances. Direct legacy commands still work.
+
+## Create a launch
+
+In AIW choose **5 Inference → 1**, enter `daily` and choose the existing
+llama.cpp ensemble by number. Only `launches/daily.yaml` opens for editing.
+
+```yaml
+mode: serve
+ensemble: "3090"
+build: stable
+```
+
+Omit `build` to follow the local default. Explicit binary and model arguments
+take precedence, followed by LLAMA_MODEL_ROOT for models. Keep machine paths
+out of portable YAML. Strata uses the existing host snapshot and rejects
+llama.cpp build names.
+
+The ensemble defines roles, the profiles define models and the launch selects
+what to run. Edits to shared sources affect all future selections using them.
+AIW applies the permitted aliases and private loopback router in memory.
+Save and close the launch, review the preview, then press **s** to request
+activation. Use **5 → 2** after edits. Restart reuses the approved selection.
 
 Alternatively copy one [example](../examples/launches) to
 `instances/Lab/launches/` and replace its references with existing names.

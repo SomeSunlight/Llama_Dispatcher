@@ -6,6 +6,8 @@
 
 The development sandbox has no live Windows host access. Collect one private report on the host, transfer it manually and keep it out of Git and issues. The accepted host remains unchanged. The Dispatcher owns local runtime resolution outside instances. AIW owns service state, approvals and recovery. Existing installation directories and active versions are unknown until observed.
 
+Offline checkpoint for #49. Saved launches reference existing sources. Dispatcher resolves local build names, then constrains the managed router in memory. See docs/saved-launches.md. Resume with the paired checks and a private inventory from AIW #100. No machine paths belong in shared instances.
+
 ## Review candidate #47
 
 Based on main d172d0b including #46. See [saved launches](docs/saved-launches.md). Offline checks only. Superseded by the local runtime work above.

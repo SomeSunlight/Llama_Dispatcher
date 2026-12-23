@@ -3,8 +3,8 @@
 Supersedes the automatic ensemble copy in #47. Fast Track ACTIVE through offline review of both PRs. Batch CI. No live activation, trust changes or merge.
 
 - [x] Open both issues and record the recovery boundary in both repositories before implementation.
-- [ ] Check the inventory contract against the S07 plan and the installed instance layout.
-- [ ] Resolve named llama.cpp builds and create reference-only launches, including managed projection without rewriting sources.
+- [x] Check the inventory contract against the S07 plan and the installed instance layout.
+- [x] Resolve named llama.cpp builds and create reference-only launches, including managed projection without rewriting sources.
 - [ ] Document installation and verify both review heads. Record remaining operator gates.
 - [ ] With the private operator report, reconcile Strata dependencies, integrity evidence and operational history before qualifying another installation.
 

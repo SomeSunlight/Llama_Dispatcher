@@ -1,0 +1,6 @@
+# Copy to runtime.local.yaml and verify both directories on this computer.
+llama_cpp:
+  model_root: 'C:\Services\AI'
+  default_build: stable
+  builds:
+    stable: 'C:\llama-cpp\server\server_01_CuDA_12_4_b13171'
